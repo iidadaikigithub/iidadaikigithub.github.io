@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>ブレ写真修正アプリ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f1ec; --panel:#ffffff; --panel2:#faf8f3; --line:#e6e0d6; --line2:#d9d2c4;
+  --text:#1a1e1c; --muted:#6b726e; --faint:#9aa09c;
+  --accent:#0f766e; --accent2:#e85a24; --accent-soft:#e6f4f1;
+  --stage:#1e2422; --stage2:#171c1a; --chip:#ffffff;
+  --shadow:0 10px 30px rgba(30,30,20,.08), 0 2px 8px rgba(0,0,0,.06);
+  --radius:16px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#121514; --panel:#1c2120; --panel2:#222826; --line:#2e3533; --line2:#3a4240; --text:#eef2f0; --muted:#a7b0ac; --faint:#7c8783; --accent:#2dd4bf; --accent2:#ff7a45; --accent-soft:#12312e; --stage:#0c0f0e; --stage2:#0c0f0e; --chip:#232a28; --shadow:0 10px 30px rgba(0,0,0,.35); }
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:"Noto Sans JP",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+button,[role="button"],select,input{font:inherit}
+button{min-height:40px}
+a{color:var(--accent)}
+/* Toolbar */
+.topbar{position:sticky;top:0;z-index:30;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;margin-right:4px}
+.brand-mark{width:38px;height:38px;border-radius:10px;background:var(--text);color:var(--panel);display:grid;place-items:center;font-size:19px}
+.brand b{font-size:16px;letter-spacing:.02em;line-height:1}
+.brand span{display:block;font-size:11px;color:var(--muted);font-weight:500;margin-top:3px;letter-spacing:.06em}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-left:auto}
+.btn{border:1px solid var(--line2);background:var(--panel);color:var(--text);padding:9px 14px;border-radius:999px;font-weight:700;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;line-height:1;white-space:nowrap}
+.btn:hover{border-color:var(--text)}
+.btn.primary{background:var(--text);color:var(--panel);border-color:var(--text)}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+@media(prefers-color-scheme:dark){.btn.accent{color:#06201c}}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.small{padding:7px 11px;font-size:12.5px;min-height:36px}
+/* Layout */
+.layout{display:grid;grid-template-columns:1fr 392px;gap:0;min-height:calc(100dvh - 61px)}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+
+/* Stage */
+.stage{background:var(--stage);background-image:radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px);background-size:18px 18px;color:#eef2f0;display:flex;flex-direction:column;min-height:520px;position:relative;overflow:hidden}
+.stage-inner{flex:1;display:flex;align-items:center;justify-content:center;padding:22px 18px 14px;overflow:auto}
+.dropzone{width:min(680px,100%);border:1.5px dashed rgba(255,255,255,.35);border-radius:20px;padding:38px 28px 30px;text-align:center;background:rgba(255,255,255,.06);backdrop-filter:blur(6px)}
+.dropzone.dragging{border-color:#2dd4bf;background:rgba(45,212,191,.12)}
+.drop-ico{width:64px;height:64px;margin:0 auto 14px;border-radius:16px;background:#fff;color:#111;display:grid;place-items:center;font-size:28px}
+.dropzone h1{font-size:26px;line-height:1.25;margin:0 0 10px;font-weight:900;letter-spacing:-.02em}
+.dropzone h1 em{font-style:normal;color:#5eead4}
+.dropzone p{color:#cbd5d1;font-size:14px;line-height:1.7;margin:0 auto;max-width:520px}
+.drop-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+.drop-actions .btn{border-color:transparent}
+.btn-white{background:#fff;color:#111;border-color:#fff}
+.btn-ghostw{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
+.formats{margin-top:16px;font-size:11.5px;letter-spacing:.08em;color:#94a39e;font-family:"IBM Plex Mono",monospace}
+.tips{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:22px;text-align:left}
+@media(max-width:560px){.tips{grid-template-columns:1fr}}
+.tip{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:12px}
+.tip b{font-size:12.5px;display:block;margin-bottom:4px}
+.tip span{font-size:12px;line-height:1.6;color:#b9c4c0;display:block}
+
+/* Editor canvas */
+.editor{width:100%;display:none;flex-direction:column;align-items:center;gap:12px}
+.editor.show{display:flex}
+.canvas-shell{position:relative;line-height:0;box-shadow:0 20px 50px rgba(0,0,0,.45);border-radius:6px;overflow:hidden;background:#000;width:100%;max-width:980px;margin:0 auto;touch-action:none;user-select:none}
+.canvas-shell canvas{display:block;width:100%;height:auto}
+#mainCanvas{width:100%;height:auto}
+#compareCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#compareLine{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);display:none;pointer-events:none}
+#compareLine::after{content:"◂ ▸";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;color:#111;font-size:11px;font-weight:800;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;letter-spacing:-2px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.label-before,.label-after{position:absolute;top:10px;font-size:11px;font-weight:800;letter-spacing:.08em;padding:6px 9px;border-radius:999px;background:rgba(0,0,0,.65);color:#fff;line-height:1;display:none;z-index:3}
+.label-before{left:10px}.label-after{right:10px}
+.stage-bar{width:100%;max-width:980px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:7px 8px 7px 14px}
+.stage-bar .meta{font-size:12px;color:#cbd5d1;font-family:"IBM Plex Mono",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
+.seg{display:flex;background:rgba(0,0,0,.35);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:#cbd5d1;padding:7px 11px;border-radius:999px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:32px}
+.seg button.active{background:#fff;color:#111}
+.zoom{display:flex;align-items:center;gap:6px}
+.zoom button{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;cursor:pointer;font-size:16px;line-height:1}
+.zoom span{font-size:12px;font-family:"IBM Plex Mono",monospace;min-width:42px;text-align:center}
+
+/* Sidebar */
+.sidebar{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;max-height:calc(100dvh - 61px);position:sticky;top:61px}
+@media(max-width:900px){.sidebar{max-height:none;position:static;border-left:0;border-top:1px solid var(--line)}}
+.side-sec{padding:18px 18px 16px;border-bottom:1px solid var(--line)}
+.side-sec h2{font-size:13px;letter-spacing:.08em;margin:0 0 4px;display:flex;align-items:center;justify-content:space-between}
+.side-sec h2 button{border:0;background:none;color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;padding:6px 4px}
+.side-sec>p{font-size:12.5px;line-height:1.6;color:var(--muted);margin:0 0 12px}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.preset{border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:11px 12px;text-align:left;cursor:pointer}
+.preset b{font-size:13px;display:block;line-height:1.3}
+.preset span{font-size:11.5px;color:var(--muted);display:block;margin-top:3px;line-height:1.4}
+.preset.active{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.preset.wide{grid-column:1/-1;background:var(--text);color:var(--panel);border-color:var(--text)}
+.preset.wide span{color:inherit;opacity:.75}
+.control{margin:14px 0 2px}
+.control-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;gap:10px}
+.control-head label{font-size:13.5px;font-weight:700}
+.control-head label small{display:block;font-weight:400;color:var(--muted);font-size:11.5px;margin-top:2px;line-height:1.4}
+.val{font-family:"IBM Plex Mono",monospace;font-size:12.5px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px;min-width:52px;text-align:center}
+.val-input{font-family:"IBM Plex Mono",monospace;font-size:12.5px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 4px;width:68px;text-align:center;color:var(--text)}
+.val-input:focus{outline:2px solid var(--accent);outline-offset:1px;background:var(--panel)}
+.val-wrap{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.val-wrap .unit{font-size:11px;color:var(--muted);font-family:"IBM Plex Mono",monospace}
+.fine-btns{display:flex;gap:3px}
+.fine-btns button{width:26px;height:26px;min-height:26px;border-radius:7px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:14px;line-height:1;display:grid;place-items:center;color:var(--text)}
+.fine-btns button:hover{border-color:var(--text)}
+.group{border:1px solid var(--line);border-radius:12px;margin:12px 0;overflow:hidden;background:var(--panel)}
+.group>summary{list-style:none;cursor:pointer;padding:11px 12px;background:var(--panel2);font-weight:800;font-size:12.5px;letter-spacing:.04em;display:flex;justify-content:space-between;align-items:center}
+.group>summary::-webkit-details-marker{display:none}
+.group>summary span{font-weight:500;color:var(--muted);font-size:11px;letter-spacing:0}
+.group-body{padding:2px 12px 12px}
+.group-body .control:first-child{margin-top:8px}
+.reset-mini{border:0;background:none;color:var(--accent);font-size:11.5px;font-weight:700;cursor:pointer;padding:4px}
+.range-row{display:flex;align-items:center;gap:6px}
+.range-row input[type=range]{flex:1;min-width:0}
+.tick-row{display:flex;justify-content:space-between;font-size:10px;color:var(--faint);font-family:"IBM Plex Mono",monospace;margin-top:-4px;padding:0 32px 0 0}
+.preset-note{font-size:11.5px;color:var(--muted);line-height:1.6;background:var(--accent-soft);border-radius:10px;padding:9px 11px;margin-top:10px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:linear-gradient(to right,var(--accent) var(--fill,50%), var(--line) var(--fill,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid var(--text);margin-top:-8px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+input[type=range]::-moz-range-track{height:6px;border-radius:999px;background:var(--line)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background:var(--accent)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid var(--text)}
+.strength-visual{display:flex;gap:4px;margin-top:2px}
+.strength-visual i{flex:1;height:5px;border-radius:999px;background:var(--line)}
+.strength-visual i.on{background:var(--accent2)}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px dashed var(--line)}
+.toggle-row b{font-size:13px}.toggle-row span{font-size:12px;color:var(--muted);display:block;margin-top:2px;line-height:1.5}
+.switch-btn{position:relative;width:52px;height:36px;flex-shrink:0;border:0;background:transparent;cursor:pointer;padding:4px 2px}
+.switch-btn i{display:block;width:48px;height:28px;background:var(--line2);border-radius:999px;position:relative;transition:.2s}
+.switch-btn i::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2);transition:.2s}
+.switch-btn[aria-pressed="true"] i{background:var(--accent)}
+.switch-btn[aria-pressed="true"] i::after{transform:translateX(20px)}
+.select-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.select-row label{font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:6px}
+select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font-weight:600}
+.download{width:100%;padding:14px;border-radius:12px;border:0;background:var(--accent2);color:#fff;font-weight:900;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.download:disabled{opacity:.45}
+.info{font-size:12.5px;line-height:1.7;color:var(--muted)}
+.info b{color:var(--text)}
+.kbd{font-family:"IBM Plex Mono",monospace;font-size:11px;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;padding:2px 6px;border-radius:6px}
+.processing{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:700;display:none;z-index:5;align-items:center;gap:8px}
+.processing.show{display:flex}
+.spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#dragOverlay{position:fixed;inset:0;background:rgba(15,118,110,.92);color:#fff;z-index:100;display:none;place-items:center;text-align:center;padding:20px}
+#dragOverlay.show{display:grid}
+#dragOverlay div{border:2px dashed rgba(255,255,255,.7);border-radius:20px;padding:40px 30px;max-width:520px;width:100%}
+#dragOverlay h2{margin:0 0 8px;font-size:28px}
+#dragOverlay p{margin:0;opacity:.9;line-height:1.6}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:#111;color:#fff;padding:11px 16px;border-radius:999px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;z-index:120;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:92vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:600px){
+  .brand span{display:none}
+  .stage{min-height:440px}
+  .dropzone{padding:28px 18px 22px}
+  .dropzone h1{font-size:22px}
+  .stage-bar{border-radius:16px}
+  .stage-bar .meta{max-width:100%}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">◎</div>
+    <div><b>ブレ修正スタジオ</b><span>DEBLUR STUDIO — ブラウザで完結</span></div>
+  </div>
+  <div class="toolbar">
+    <button class="btn" id="btnOpenTop">📂 画像を開く</button>
+    <button class="btn" id="btnSample">サンプルで試す</button>
+    <button class="btn" id="btnRotate" disabled>↻ 90°回転</button>
+    <button class="btn primary" id="btnDownloadTop" disabled>⬇ 保存する</button>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- STAGE -->
+  <section class="stage" id="stage">
+    <div class="processing" id="processing"><span class="spinner"></span> 修正を適用中…</div>
+    <div class="stage-inner" id="stageInner">
+
+      <div class="dropzone" id="dropzone">
+        <div class="drop-ico">🖼️</div>
+        <h1>ブレた写真を、<em>ここにドロップ</em><br>するだけ。</h1>
+        <p>手ブレ・ピンぼけ・動きブレを、シャープネスとディテールを細かく調整しながら修整できます。画像はブラウザの中だけで処理され、外部に送信されません。</p>
+        <div class="drop-actions">
+          <button class="btn btn-white" id="btnBrowse" style="padding:12px 18px">画像を選ぶ</button>
+          <button class="btn btn-ghostw" id="btnSample2" style="padding:12px 18px">サンプル画像で試す →</button>
+        </div>
+        <div class="formats">JPG / PNG / WEBP / GIF 対応 ・ ドラッグ＆ドロップ OK</div>
+        <div class="tips">
+          <div class="tip"><b>① まずは「おまかせ」</b><span>プリセットで自動調整。そこからスライダーで追い込めます。</span></div>
+          <div class="tip"><b>② 比較しながら調整</b><span>「比較」モードで修正前／後をスライドして確認できます。</span></div>
+          <div class="tip"><b>③ そのまま保存</b><span>PNG / JPG で書き出し。元の解像度をできるだけ保ちます。</span></div>
+        </div>
+      </div>
+
+      <div class="editor" id="editor">
+        <div class="canvas-shell" id="canvasShell">
+          <canvas id="mainCanvas"></canvas>
+          <canvas id="compareCanvas"></canvas>
+          <div id="compareLine"></div>
+          <span class="label-before" id="labelBefore">BEFORE ・ 元画像</span>
+          <span class="label-after" id="labelAfter">AFTER ・ 修正後</span>
+        </div>
+        <div class="stage-bar">
+          <span class="meta" id="fileMeta">—</span>
+          <div class="seg" role="tablist" aria-label="表示モード">
+            <button id="modeAfter" class="active">修正後</button>
+            <button id="modeCompare">比較スライダー</button>
+            <button id="modeHold">長押しで元画像</button>
+          </div>
+          <div class="zoom">
+            <button id="zoomOut" aria-label="縮小">−</button>
+            <span id="zoomLabel">Fit</span>
+            <button id="zoomIn" aria-label="拡大">＋</button>
+            <button id="zoomFit" aria-label="画面に合わせる" style="font-size:11px;font-weight:800;width:auto;padding:0 10px;border-radius:999px">FIT</button>
+          </div>
+        </div>
+        <p style="margin:0;font-size:12px;color:#94a39e;line-height:1.6;text-align:center">比較モードでは画像を左右にドラッグ ／ 長押しモードでは画像を押し続けると元画像が見られます ・ 別の画像をドロップすると差し替わります</p>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <section class="side-sec">
+      <h2>プリセット <button id="btnReset2">リセット</button></h2>
+      <p>迷ったらまずプリセット。選ぶと下の全30項目がまとめて切り替わります。そこから気になる項目だけ微調整してください。各項目は数値入力・−＋ボタン・ダブルクリックで初期値戻しに対応しています。</p>
+      <div class="presets" id="presets">
+        <button class="preset wide" data-preset="auto"><b>✦ おまかせ自動補正</b><span>ブレ具合に合わせたバランスの良い初期値にします</span></button>
+        <button class="preset" data-preset="light"><b>軽いピンぼけ</b><span>少しだけ甘い写真に</span></button>
+        <button class="preset" data-preset="strong"><b>強い手ブレ</b><span>輪郭をしっかり立て直す</span></button>
+        <button class="preset" data-preset="motion"><b>動きブレ</b><span>被写体ブレ向け・強め</span></button>
+        <button class="preset" data-preset="portrait"><b>人物・自然に</b><span>肌を荒らさず優しく</span></button>
+        <button class="preset" data-preset="text"><b>文字・書類</b><span>文字の輪郭をくっきり</span></button>
+      </div>
+    </section>
+
+    <section class="side-sec">
+      <h2>ブレ修正 <button data-reset-group="blur">このグループを戻す</button></h2>
+      <p>数値は右のボックスに直接入力もできます。スライダー横の − ＋ は1ステップずつの微調整です。ダブルクリックでその項目だけ初期値に戻ります。</p>
+
+      <details class="group" open>
+        <summary>シャープネス <span>輪郭の復元</span></summary>
+        <div class="group-body">
+          <div class="control"><div class="control-head"><label>ブレ補正の強さ<small>ぼけた画像との差分を強調します</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-deblur" value="85" min="0" max="300" step="1"></div></div><div class="range-row"><input type="range" id="r-deblur" min="0" max="300" value="85" step="1"><div class="fine-btns"><button data-fine="deblur,-1" aria-label="ブレ補正を下げる">−</button><button data-fine="deblur,1" aria-label="ブレ補正を上げる">＋</button></div></div><div class="strength-visual" id="strengthVis"><i></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="control"><div class="control-head"><label>ぼけの半径<small>ブレの大きさに合わせる。0.1刻みで調整可</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-radius" value="2.4" min="0.4" max="12" step="0.1"><span class="unit">px</span></div></div><div class="range-row"><input type="range" id="r-radius" min="0.4" max="12" value="2.4" step="0.1"><div class="fine-btns"><button data-fine="radius,-1">−</button><button data-fine="radius,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>ディテール（中くらい）<small>髪・芝生・文字などの質感</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-detail" value="38" min="0" max="200" step="1"></div></div><div class="range-row"><input type="range" id="r-detail" min="0" max="200" value="38" step="1"><div class="fine-btns"><button data-fine="detail,-1">−</button><button data-fine="detail,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>微細ディテール<small>0.6px程度のごく細かい輪郭だけを持ち上げます</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-fine" value="22" min="0" max="200" step="1"></div></div><div class="range-row"><input type="range" id="r-fine" min="0" max="200" value="22" step="1"><div class="fine-btns"><button data-fine="fine,-1">−</button><button data-fine="fine,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>しきい値<small>これ以下の差はシャープしない。肌の保護に</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-threshold" value="3" min="0" max="50" step="0.5"></div></div><div class="range-row"><input type="range" id="r-threshold" min="0" max="50" value="3" step="0.5"><div class="fine-btns"><button data-fine="threshold,-1">−</button><button data-fine="threshold,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>ハロー抑制<small>輪郭の白フチ・黒フチの行き過ぎを抑えます</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-halo" value="35" min="0" max="100" step="1"><span class="unit">%</span></div></div><div class="range-row"><input type="range" id="r-halo" min="0" max="100" value="35" step="1"><div class="fine-btns"><button data-fine="halo,-1">−</button><button data-fine="halo,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>エッジだけ強調<small>強い輪郭だけを選び、平らな面は触りません</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-edge" value="20" min="0" max="200" step="1"></div></div><div class="range-row"><input type="range" id="r-edge" min="0" max="200" value="20" step="1"><div class="fine-btns"><button data-fine="edge,-1">−</button><button data-fine="edge,1">＋</button></div></div></div>
+        </div>
+      </details>
+
+      <details class="group" open>
+        <summary>動きブレ（方向性） <span>手ブレの向き</span></summary>
+        <div class="group-body">
+          <div class="control"><div class="control-head"><label>方向ブレ補正<small>一方向に流れたブレ専用の補正量</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-motion" value="0" min="0" max="200" step="1"></div></div><div class="range-row"><input type="range" id="r-motion" min="0" max="200" value="0" step="1"><div class="fine-btns"><button data-fine="motion,-1">−</button><button data-fine="motion,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>ブレの角度<small>0°=横流れ / 90°=縦流れ。写真の流れに合わせる</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-angle" value="0" min="0" max="180" step="1"><span class="unit">°</span></div></div><div class="range-row"><input type="range" id="r-angle" min="0" max="180" value="0" step="1"><div class="fine-btns"><button data-fine="angle,-1">−</button><button data-fine="angle,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>ブレの長さ<small>流れた距離。長いほど広い範囲で補正します</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-mlen" value="6" min="2" max="24" step="0.5"><span class="unit">px</span></div></div><div class="range-row"><input type="range" id="r-mlen" min="2" max="24" value="6" step="0.5"><div class="fine-btns"><button data-fine="mlen,-1">−</button><button data-fine="mlen,1">＋</button></div></div></div>
+          <p class="preset-note">使い方：まず角度を流れの向きに合わせ、長さを少しずつ上げてから補正量を上げると、輪郭が二重になりにくくなります。</p>
+        </div>
+      </details>
+
+      <details class="group" open>
+        <summary>ノイズと質感 <span>ザラつき対策</span></summary>
+        <div class="group-body">
+          <div class="control"><div class="control-head"><label>輝度ノイズ低減<small>明るさのザラつきを抑えます（従来のノイズ低減）</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-noise" value="18" min="0" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-noise" min="0" max="100" value="18" step="1"><div class="fine-btns"><button data-fine="noise,-1">−</button><button data-fine="noise,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>カラーノイズ低減<small>色の斑点・紫や緑のモヤだけを抑えます</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-cnoise" value="25" min="0" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-cnoise" min="0" max="100" value="25" step="1"><div class="fine-btns"><button data-fine="cnoise,-1">−</button><button data-fine="cnoise,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>テクスチャ<small>中くらいの質感。＋で粗く、−でなめらかに</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-texture" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-texture" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="texture,-1">−</button><button data-fine="texture,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>明瞭度（クラリティ）<small>中間調のコントラスト。立体感が出ます</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-clarity" value="8" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-clarity" min="-100" max="100" value="8" step="1"><div class="fine-btns"><button data-fine="clarity,-1">−</button><button data-fine="clarity,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>かすみ除去<small>白っぽいモヤを取り、締まった絵にします</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-dehaze" value="0" min="0" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-dehaze" min="0" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="dehaze,-1">−</button><button data-fine="dehaze,1">＋</button></div></div></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="side-sec">
+      <h2>明るさ・トーン <button data-reset-group="tone">このグループを戻す</button></h2>
+      <details class="group" open>
+        <summary>トーン <span>明暗を細かく</span></summary>
+        <div class="group-body">
+          <div class="control"><div class="control-head"><label>露出<small>全体を一段明るく／暗く（乗算）</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-exposure" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-exposure" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="exposure,-1">−</button><button data-fine="exposure,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>明るさ</label><div class="val-wrap"><input class="val-input" type="number" id="v-bright" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-bright" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="bright,-1">−</button><button data-fine="bright,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>コントラスト</label><div class="val-wrap"><input class="val-input" type="number" id="v-contrast" value="6" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-contrast" min="-100" max="100" value="6" step="1"><div class="fine-btns"><button data-fine="contrast,-1">−</button><button data-fine="contrast,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>ガンマ<small>中間調だけの明るさ。1.00が標準</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-gamma" value="1.00" min="0.40" max="2.20" step="0.01"></div></div><div class="range-row"><input type="range" id="r-gamma" min="0.40" max="2.20" value="1" step="0.01"><div class="fine-btns"><button data-fine="gamma,-1">−</button><button data-fine="gamma,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>ハイライト<small>明るい部分だけ</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-highlights" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-highlights" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="highlights,-1">−</button><button data-fine="highlights,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>シャドウ<small>暗い部分だけを持ち上げ／締める</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-shadows" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-shadows" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="shadows,-1">−</button><button data-fine="shadows,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>白レベル<small>最も明るい点の締まり</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-whites" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-whites" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="whites,-1">−</button><button data-fine="whites,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>黒レベル<small>最も暗い点の締まり。＋で黒が浮きます</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-blacks" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-blacks" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="blacks,-1">−</button><button data-fine="blacks,1">＋</button></div></div></div>
+        </div>
+      </details>
+      <div class="toggle-row">
+        <div><b>自動で明るくする</b><span>暗い写真を持ち上げてからシャープをかけます</span></div>
+        <button class="switch-btn" id="btnAutoLight" aria-pressed="false" aria-label="自動で明るくする"><i></i></button>
+      </div>
+    </section>
+
+    <section class="side-sec">
+      <h2>色 <button data-reset-group="color">このグループを戻す</button></h2>
+      <details class="group" open>
+        <summary>色調整 <span>温度・彩度を分けて</span></summary>
+        <div class="group-body">
+          <div class="control"><div class="control-head"><label>彩度<small>全体の色の鮮やかさ</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-sat" value="4" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-sat" min="-100" max="100" value="4" step="1"><div class="fine-btns"><button data-fine="sat,-1">−</button><button data-fine="sat,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>自然な彩度<small>地味な色だけを持ち上げ、肌色は守ります</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-vibrance" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-vibrance" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="vibrance,-1">−</button><button data-fine="vibrance,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>色温度<small>−で青く（涼しく）／＋で暖かく</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-temp" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-temp" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="temp,-1">−</button><button data-fine="temp,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>色合い（ティント）<small>−で緑寄り／＋でマゼンタ寄り</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-tint" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-tint" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="tint,-1">−</button><button data-fine="tint,1">＋</button></div></div></div>
+        </div>
+      </details>
+      <details class="group">
+        <summary>仕上げ <span>周辺・粒状感</span></summary>
+        <div class="group-body">
+          <div class="control"><div class="control-head"><label>周辺光量（ビネット）<small>−で四隅を暗く／＋で明るく</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-vignette" value="0" min="-100" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-vignette" min="-100" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="vignette,-1">−</button><button data-fine="vignette,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>粒子（グレイン）<small>フィルムのような粒を足して荒さを馴染ませます</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-grain" value="0" min="0" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-grain" min="0" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="grain,-1">−</button><button data-fine="grain,1">＋</button></div></div></div>
+          <div class="control"><div class="control-head"><label>フェード<small>黒を持ち上げて褪せた雰囲気に</small></label><div class="val-wrap"><input class="val-input" type="number" id="v-fade" value="0" min="0" max="100" step="1"></div></div><div class="range-row"><input type="range" id="r-fade" min="0" max="100" value="0" step="1"><div class="fine-btns"><button data-fine="fade,-1">−</button><button data-fine="fade,1">＋</button></div></div></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="side-sec">
+      <h2>書き出し</h2>
+      <div class="select-row">
+        <div><label for="selFormat">形式</label><select id="selFormat"><option value="image/jpeg">JPG（軽い）</option><option value="image/png">PNG（高画質）</option><option value="image/webp">WebP</option></select></div>
+        <div><label for="selQuality">画質</label><select id="selQuality"><option value="0.92">高画質 92%</option><option value="0.82">標準 82%</option><option value="0.70">軽量 70%</option></select></div>
+      </div>
+      <div style="height:12px"></div>
+      <button class="download" id="btnDownload" disabled>⬇ 修正した画像を保存</button>
+      <p style="margin:10px 0 0;font-size:12px;color:var(--muted);line-height:1.6">保存されない場合は、画像を長押し／右クリックでも保存できます。処理はすべてこの端末の中で行われます。</p>
+    </section>
+
+    <section class="side-sec">
+      <h2>画像情報</h2>
+      <div class="info" id="imageInfo">まだ画像が読み込まれていません。<br>上のエリアに写真をドロップするか、「画像を選ぶ」から開いてください。</div>
+      <div style="height:10px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn small" id="btnReset">すべての調整をリセット</button>
+        <button class="btn small" id="btnNew">別の画像を開く</button>
+      </div>
+      <p style="font-size:11.5px;color:var(--muted);line-height:1.7;margin:12px 0 0">使い方のコツ： <span class="kbd">比較</span> で確認しながら、① 半径 → ② ブレ補正 → ③ ハロー抑制 → ④ 微細ディテールの順に追い込むときれいに仕上がります。流れが一方向なら「動きブレ」で角度を合わせてください。数値はボックスに直接入力でき、スライダーをダブルクリックするとその項目だけ初期値に戻ります。</p>
+    </section>
+  </aside>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" hidden>
+<div id="dragOverlay"><div><h2>離して読み込む</h2><p>画像ファイルをドロップすると、すぐに編集が始まります</p></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  var fileInput=document.getElementById('fileInput');
+  var dropzone=document.getElementById('dropzone');
+  var editorEl=document.getElementById('editor');
+  var mainCanvas=document.getElementById('mainCanvas');
+  var compareCanvas=document.getElementById('compareCanvas');
+  var shell=document.getElementById('canvasShell');
+  var compareLine=document.getElementById('compareLine');
+  var labelBefore=document.getElementById('labelBefore');
+  var labelAfter=document.getElementById('labelAfter');
+  var processingEl=document.getElementById('processing');
+  var toastEl=document.getElementById('toast');
+  var dragOverlay=document.getElementById('dragOverlay');
+
+  var originalCanvas=document.createElement('canvas');
+  var blurCanvas=document.createElement('canvas');
+  var blurSmallCanvas=document.createElement('canvas');
+  var blurFineCanvas=document.createElement('canvas');
+  var blurMidCanvas=document.createElement('canvas');
+  var blurBigCanvas=document.createElement('canvas');
+  var motionCanvas=document.createElement('canvas');
+  var workCanvas=document.createElement('canvas');
+  function getBlurGeneric(target,sourceCanvas,radius){
+    var w=sourceCanvas.width,h=sourceCanvas.height; target.width=w; target.height=h;
+    var ctx=target.getContext('2d',{willReadFrequently:true}); ctx.clearRect(0,0,w,h);
+    try{ctx.filter='blur('+radius+'px)';}catch(e){} ctx.drawImage(sourceCanvas,0,0); try{ctx.filter='none';}catch(e){}
+    return ctx.getImageData(0,0,w,h).data;
+  }
+  function getMotionBlurred(sourceCanvas,angleDeg,len){
+    var w=sourceCanvas.width,h=sourceCanvas.height; motionCanvas.width=w; motionCanvas.height=h;
+    var ctx=motionCanvas.getContext('2d',{willReadFrequently:true}); ctx.clearRect(0,0,w,h);
+    var rad=angleDeg*Math.PI/180, dx=Math.cos(rad), dy=Math.sin(rad); var steps=Math.max(3,Math.round(len)); ctx.globalAlpha=1/steps;
+    for(var s=0;s<steps;s++){ var t=(s/(steps-1)-0.5)*len; ctx.drawImage(sourceCanvas,t*dx,t*dy); }
+    ctx.globalAlpha=1; return ctx.getImageData(0,0,w,h).data;
+  }
+
+  var state={hasImage:false,fileName:'',origW:0,origH:0,fileSize:0,mode:'after',comparePos:0.5,zoom:1,zoomMode:'fit',rotation:0,holding:false};
+  var debounceTimer=null, processing=false;
+
+  var KEYS=['deblur','radius','detail','fine','threshold','halo','edge','motion','angle','mlen','noise','cnoise','texture','clarity','dehaze','exposure','bright','contrast','gamma','highlights','shadows','whites','blacks','sat','vibrance','temp','tint','vignette','grain','fade'];
+  var DEFAULTS={deblur:85,radius:2.4,detail:38,fine:22,threshold:3,halo:35,edge:20,motion:0,angle:0,mlen:6,noise:18,cnoise:25,texture:0,clarity:8,dehaze:0,exposure:0,bright:0,contrast:6,gamma:1,highlights:0,shadows:0,whites:0,blacks:0,sat:4,vibrance:0,temp:0,tint:0,vignette:0,grain:0,fade:0};
+  var DEC={radius:1,threshold:1,mlen:1,gamma:2};
+  var controls={}, vals={};
+  KEYS.forEach(function(k){ controls[k]=document.getElementById('r-'+k); vals[k]=document.getElementById('v-'+k); });
+
+  function toast(msg){
+    toastEl.textContent=msg; toastEl.classList.add('show');
+    clearTimeout(toastEl._t); toastEl._t=setTimeout(function(){toastEl.classList.remove('show')},2600);
+  }
+  function fmtBytes(b){ if(!b) return '—'; if(b<1024) return b+' B'; if(b<1048576) return (b/1024).toFixed(1)+' KB'; return (b/1048576).toFixed(2)+' MB'; }
+  function updateRangeFill(el){
+    var min=parseFloat(el.min), max=parseFloat(el.max), v=parseFloat(el.value);
+    var pct=((v-min)/(max-min)*100);
+    el.style.setProperty('--fill', pct+'%');
+  }
+  function fmtVal(k,v){ var d=DEC[k]||0; return d? parseFloat(v).toFixed(d) : String(Math.round(parseFloat(v))); }
+  function syncLabels(){
+    KEYS.forEach(function(k){ if(document.activeElement!==vals[k]) vals[k].value=fmtVal(k,controls[k].value); updateRangeFill(controls[k]); });
+    var lvl=Math.min(5, Math.ceil(parseFloat(controls.deblur.value)/60));
+    var bars=document.querySelectorAll('#strengthVis i');
+    bars.forEach(function(b,i){ b.className = i<lvl ? 'on':''; });
+  }
+  function setKey(k,v){ if(controls[k]){ controls[k].value=v; } }
+  function applyValues(obj){ Object.keys(obj).forEach(function(k){ setKey(k,obj[k]); }); syncLabels(); scheduleProcess(); }
+
+  function setPreset(name){
+    var base=Object.assign({},DEFAULTS);
+    var presets={
+      auto:Object.assign(base,{deblur:85,radius:2.4,detail:38,fine:22,halo:35,edge:20,clarity:8,cnoise:25}),
+      light:Object.assign({},base,{deblur:55,radius:1.4,detail:25,fine:14,threshold:4,noise:12,cnoise:18,halo:45,edge:10,clarity:4,contrast:4,sat:2}),
+      strong:Object.assign({},base,{deblur:165,radius:3.6,detail:62,fine:35,threshold:2,noise:28,cnoise:32,halo:28,edge:38,clarity:16,contrast:10,sat:4}),
+      motion:Object.assign({},base,{deblur:120,radius:3.2,detail:52,fine:28,threshold:2,noise:22,cnoise:25,halo:30,edge:30,motion:95,angle:0,mlen:11,clarity:14,bright:2,contrast:12,sat:5}),
+      portrait:Object.assign({},base,{deblur:62,radius:2.0,detail:18,fine:8,threshold:10,noise:30,cnoise:35,halo:55,edge:6,texture:-18,clarity:-6,bright:3,contrast:3,sat:3,vibrance:10,shadows:10}),
+      text:Object.assign({},base,{deblur:140,radius:1.8,detail:90,fine:55,threshold:1,noise:10,cnoise:15,halo:22,edge:55,clarity:22,dehaze:12,bright:2,contrast:20,sat:-12,whites:8,blacks:-8})
+    };
+    var p=presets[name]; if(!p) return;
+    KEYS.forEach(function(k){ if(p[k]!==undefined) controls[k].value=p[k]; });
+    document.querySelectorAll('.preset').forEach(function(el){ el.classList.toggle('active', el.dataset.preset===name); });
+    syncLabels(); scheduleProcess();
+  }
+
+  document.getElementById('presets').addEventListener('click',function(e){
+    var btn=e.target.closest('.preset'); if(!btn) return; setPreset(btn.dataset.preset);
+    toast('プリセット「'+btn.querySelector('b').textContent.trim()+'」を適用しました');
+  });
+
+  Object.keys(controls).forEach(function(k){
+    controls[k].addEventListener('input',function(){
+      document.querySelectorAll('.preset').forEach(function(el){el.classList.remove('active')});
+      syncLabels(); scheduleProcess();
+    });
+    controls[k].addEventListener('dblclick',function(){ controls[k].value=DEFAULTS[k]; syncLabels(); scheduleProcess(); toast('「'+k+'」を初期値に戻しました'); });
+    if(vals[k]){
+      vals[k].addEventListener('change',function(){
+        var v=parseFloat(vals[k].value); if(isNaN(v)) v=DEFAULTS[k];
+        var min=parseFloat(controls[k].min), max=parseFloat(controls[k].max);
+        v=Math.max(min,Math.min(max,v)); controls[k].value=v;
+        document.querySelectorAll('.preset').forEach(function(el){el.classList.remove('active')});
+        syncLabels(); scheduleProcess();
+      });
+      vals[k].addEventListener('keydown',function(e){ if(e.key==='Enter'){ vals[k].blur(); } });
+    }
+  });
+  document.querySelectorAll('[data-fine]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var parts=btn.getAttribute('data-fine').split(','); var k=parts[0], dir=parseFloat(parts[1]);
+      var step=parseFloat(controls[k].step)||1; controls[k].value=parseFloat(controls[k].value)+dir*step;
+      document.querySelectorAll('.preset').forEach(function(el){el.classList.remove('active')});
+      syncLabels(); scheduleProcess();
+    });
+  });
+  var GROUPS={blur:['deblur','radius','detail','fine','threshold','halo','edge','motion','angle','mlen','noise','cnoise','texture','clarity','dehaze'],tone:['exposure','bright','contrast','gamma','highlights','shadows','whites','blacks'],color:['sat','vibrance','temp','tint','vignette','grain','fade']};
+  document.querySelectorAll('[data-reset-group]').forEach(function(btn){
+    btn.addEventListener('click',function(e){ e.preventDefault(); var g=GROUPS[btn.getAttribute('data-reset-group')]||[]; g.forEach(function(k){ controls[k].value=DEFAULTS[k]; }); syncLabels(); scheduleProcess(); toast('グループを初期値に戻しました'); });
+  });
+  var autoLightOn=false;
+  document.getElementById('btnAutoLight').addEventListener('click', function(){
+    autoLightOn=!autoLightOn;
+    this.setAttribute('aria-pressed', autoLightOn?'true':'false');
+    scheduleProcess();
+  });
+
+  function scheduleProcess(){
+    if(!state.hasImage) return;
+    clearTimeout(debounceTimer);
+    debounceTimer=setTimeout(processImage, 90);
+  }
+
+  function getBlurredImageData(sourceCanvas, radius){
+    var w=sourceCanvas.width, h=sourceCanvas.height;
+    blurCanvas.width=w; blurCanvas.height=h;
+    var ctx=blurCanvas.getContext('2d',{willReadFrequently:true});
+    ctx.clearRect(0,0,w,h);
+    try{ ctx.filter='blur('+radius+'px)'; }catch(e){}
+    ctx.drawImage(sourceCanvas,0,0);
+    try{ ctx.filter='none'; }catch(e){}
+    return ctx.getImageData(0,0,w,h);
+  }
+  function getBlurredSmall(sourceCanvas, radius){
+    var w=sourceCanvas.width, h=sourceCanvas.height;
+    blurSmallCanvas.width=w; blurSmallCanvas.height=h;
+    var ctx=blurSmallCanvas.getContext('2d',{willReadFrequently:true});
+    ctx.clearRect(0,0,w,h);
+    try{ ctx.filter='blur('+radius+'px)'; }catch(e){}
+    ctx.drawImage(sourceCanvas,0,0);
+    try{ ctx.filter='none'; }catch(e){}
+    return ctx.getImageData(0,0,w,h);
+  }
+
+  function processImage(){
+    if(!state.hasImage || processing) { if(state.hasImage) scheduleProcess(); return; }
+    processing=true; processingEl.classList.add('show');
+    // yield to paint spinner
+    setTimeout(function(){
+      try{
+        var w=originalCanvas.width, h=originalCanvas.height;
+        mainCanvas.width=w; mainCanvas.height=h;
+        compareCanvas.width=w; compareCanvas.height=h;
+        var cctx=compareCanvas.getContext('2d');
+        cctx.clearRect(0,0,w,h); cctx.drawImage(originalCanvas,0,0);
+
+        var origCtx=originalCanvas.getContext('2d',{willReadFrequently:true});
+        var origData=origCtx.getImageData(0,0,w,h);
+        var src=origData.data;
+
+        function V(k){return parseFloat(controls[k].value);}
+        var deblurAmt=V('deblur')/100, radius=V('radius'), detailAmt=V('detail')/100, fineAmt=V('fine')/100, threshold=V('threshold'), haloAmt=V('halo')/100, edgeAmt=V('edge')/100, motionAmt=V('motion')/100, angleVal=V('angle'), mlenVal=V('mlen');
+        var noiseAmt=V('noise')/100, cnoiseAmt=V('cnoise')/100, textureAmt=V('texture')/100, clarityAmt=V('clarity')/100, dehazeAmt=V('dehaze')/100;
+        var exposureVal=V('exposure'), bright=V('bright'), contrastVal=V('contrast'), gammaVal=V('gamma'), hlVal=V('highlights')/100, shVal=V('shadows')/100, whVal=V('whites')/100, blVal=V('blacks')/100;
+        var satVal=V('sat')/100, vibVal=V('vibrance')/100, tempVal=V('temp'), tintVal=V('tint'), vigVal=V('vignette')/100, grainAmt=V('grain'), fadeAmt=V('fade')/100;
+        var autoLight=autoLightOn;
+        var needSmall=(detailAmt!==0||noiseAmt>0||cnoiseAmt>0||edgeAmt>0);
+        var blurLarge = (deblurAmt>0) ? getBlurredImageData(originalCanvas, Math.max(0.4,radius)).data : null;
+        var blurSmall = needSmall ? getBlurredSmall(originalCanvas, 1.1).data : null;
+        var blurFine = (fineAmt>0) ? getBlurGeneric(blurFineCanvas, originalCanvas, 0.6) : null;
+        var blurMid = (textureAmt!==0) ? getBlurGeneric(blurMidCanvas, originalCanvas, 3.2) : null;
+        var blurBig = (clarityAmt!==0||dehazeAmt>0) ? getBlurGeneric(blurBigCanvas, originalCanvas, 11) : null;
+        var blurMotion = (motionAmt>0) ? getMotionBlurred(originalCanvas, angleVal, mlenVal) : null;
+        var outCtx=mainCanvas.getContext('2d');
+        var outData=outCtx.createImageData(w,h);
+        var out=outData.data;
+        var contrastFactor = 1 + contrastVal/100;
+        var exposureFactor = Math.pow(2, exposureVal/55);
+        var gammaInv = 1/Math.max(0.4,gammaVal);
+        var lift=0;
+        if(autoLight){
+          var sum=0,cnt=0;
+          for(var s=0;s<src.length;s+=Math.max(4, Math.floor(src.length/4000/4)*4)){ sum+= (src[s]*0.299+src[s+1]*0.587+src[s+2]*0.114); cnt++; }
+          var avg=cnt?sum/cnt:128; if(avg<110) lift=(110-avg)*0.45;
+        }
+        var cx=w/2, cy=h/2, maxDist=Math.sqrt(cx*cx+cy*cy);
+        var px=0, py=0;
+        for(var i=0;i<src.length;i+=4){
+          var pixIdx=i/4; px=pixIdx%w; if(px===0 && pixIdx>0) py++;
+          var r=src[i], g=src[i+1], b=src[i+2], a=src[i+3];
+          // color noise: pull chroma toward blurred chroma, keep luma
+          if(blurSmall && cnoiseAmt>0){
+            var lum0=0.299*r+0.587*g+0.114*b; var blum=0.299*blurSmall[i]+0.587*blurSmall[i+1]+0.114*blurSmall[i+2];
+            r = lum0 + (r-lum0)*(1-cnoiseAmt*0.85) + (blurSmall[i]-blum)*cnoiseAmt*0.85;
+            g = lum0 + (g-lum0)*(1-cnoiseAmt*0.85) + (blurSmall[i+1]-blum)*cnoiseAmt*0.85;
+            b = lum0 + (b-lum0)*(1-cnoiseAmt*0.85) + (blurSmall[i+2]-blum)*cnoiseAmt*0.85;
+          }
+          if(blurSmall && noiseAmt>0){
+            var nr=blurSmall[i], ng=blurSmall[i+1], nb=blurSmall[i+2];
+            var diff=Math.abs(r-nr)+Math.abs(g-ng)+Math.abs(b-nb);
+            var mix = diff<28 ? noiseAmt*0.75 : noiseAmt*0.18;
+            r = r + (nr-r)*mix; g = g + (ng-g)*mix; b = b + (nb-b)*mix;
+          }
+          var baseR=r, baseG=g, baseB=b;
+          // halo-limited unsharp helper inline
+          if(blurLarge && deblurAmt>0){
+            var dr=baseR-blurLarge[i], dg=baseG-blurLarge[i+1], db=baseB-blurLarge[i+2];
+            var mag=Math.max(Math.abs(dr),Math.abs(dg),Math.abs(db));
+            if(mag>threshold){
+              var scale=(mag-threshold)/Math.max(1,mag);
+              var lim = haloAmt>0 ? (1-haloAmt*0.75) : 1; // stronger halo suppression limits overshoot below
+              var addR=dr*deblurAmt*scale*1.15, addG=dg*deblurAmt*scale*1.15, addB=db*deblurAmt*scale*1.15;
+              if(haloAmt>0){ var cap=28+ (1-haloAmt)*90; addR=Math.max(-cap,Math.min(cap,addR)); addG=Math.max(-cap,Math.min(cap,addG)); addB=Math.max(-cap,Math.min(cap,addB)); }
+              r+=addR; g+=addG; b+=addB;
+            }
+          }
+          if(blurMotion && motionAmt>0){
+            r += (baseR-blurMotion[i])*motionAmt*1.1; g += (baseG-blurMotion[i+1])*motionAmt*1.1; b += (baseB-blurMotion[i+2])*motionAmt*1.1;
+          }
+          if(blurSmall && detailAmt!==0){ r += (baseR-blurSmall[i])*detailAmt*0.85; g += (baseG-blurSmall[i+1])*detailAmt*0.85; b += (baseB-blurSmall[i+2])*detailAmt*0.85; }
+          if(blurFine && fineAmt>0){ r += (baseR-blurFine[i])*fineAmt*0.7; g += (baseG-blurFine[i+1])*fineAmt*0.7; b += (baseB-blurFine[i+2])*fineAmt*0.7; }
+          if(blurSmall && edgeAmt>0){
+            var ed=Math.abs(baseR-blurSmall[i])+Math.abs(baseG-blurSmall[i+1])+Math.abs(baseB-blurSmall[i+2]);
+            if(ed>36){ var ef=Math.min(1,(ed-36)/90); r+=(baseR-blurSmall[i])*edgeAmt*ef; g+=(baseG-blurSmall[i+1])*edgeAmt*ef; b+=(baseB-blurSmall[i+2])*edgeAmt*ef; }
+          }
+          if(blurMid && textureAmt!==0){ r+=(baseR-blurMid[i])*textureAmt*0.65; g+=(baseG-blurMid[i+1])*textureAmt*0.65; b+=(baseB-blurMid[i+2])*textureAmt*0.65; }
+          if(blurBig && clarityAmt!==0){
+            var clR=baseR-blurBig[i], clG=baseG-blurBig[i+1], clB=baseB-blurBig[i+2];
+            var lumC=0.299*baseR+0.587*baseG+0.114*baseB; var midMask=1-Math.abs(lumC-128)/128; // midtones strongest
+            r+=clR*clarityAmt*0.55*midMask; g+=clG*clarityAmt*0.55*midMask; b+=clB*clarityAmt*0.55*midMask;
+          }
+          if(blurBig && dehazeAmt>0){
+            var lumD=0.299*r+0.587*g+0.114*b; var dlum=0.299*blurBig[i]+0.587*blurBig[i+1]+0.114*blurBig[i+2];
+            r=(r-dlum*dehazeAmt*0.35)/(1-dehazeAmt*0.12); g=(g-dlum*dehazeAmt*0.35)/(1-dehazeAmt*0.12); b=(b-dlum*dehazeAmt*0.35)/(1-dehazeAmt*0.12);
+            var lumD2=0.299*r+0.587*g+0.114*b; var satBoost=1+dehazeAmt*0.25; r=lumD2+(r-lumD2)*satBoost; g=lumD2+(g-lumD2)*satBoost; b=lumD2+(b-lumD2)*satBoost;
+          }
+          // tone: exposure, brightness, gamma, contrast, ranges
+          r=r*exposureFactor + bright + lift; g=g*exposureFactor + bright + lift; b=b*exposureFactor + bright + lift;
+          if(gammaVal!==1){ r=255*Math.pow(Math.max(0,Math.min(255,r))/255,gammaInv); g=255*Math.pow(Math.max(0,Math.min(255,g))/255,gammaInv); b=255*Math.pow(Math.max(0,Math.min(255,b))/255,gammaInv); }
+          r=(r-128)*contrastFactor+128; g=(g-128)*contrastFactor+128; b=(b-128)*contrastFactor+128;
+          // highlights / shadows / whites / blacks based on luminance weights
+          var lumT=0.299*r+0.587*g+0.114*b; var t01=Math.max(0,Math.min(255,lumT))/255;
+          var wH=t01*t01, wS=(1-t01)*(1-t01), wW=Math.pow(t01,4), wB=Math.pow(1-t01,4);
+          var delta = hlVal*62*wH + shVal*62*wS + whVal*48*wW + blVal*48*wB;
+          r+=delta; g+=delta; b+=delta;
+          if(fadeAmt>0){ var fl=fadeAmt*38; r=fl+(r)*(1-fl/255); g=fl+(g)*(1-fl/255); b=fl+(b)*(1-fl/255); }
+          // color: temp / tint
+          if(tempVal!==0){ r+=tempVal*0.45; b-=tempVal*0.45; }
+          if(tintVal!==0){ g-=tintVal*0.28; r+=tintVal*0.18; b+=tintVal*0.18; }
+          if(satVal!==0 || vibVal!==0){
+            var lum=0.299*r+0.587*g+0.114*b;
+            if(vibVal!==0){ var mx=Math.max(r,g,b), mn=Math.min(r,g,b); var satAmt=(mx-mn)/Math.max(1,mx); var vibFactor=vibVal*(1-satAmt)*0.9; r=lum+(r-lum)*(1+vibFactor); g=lum+(g-lum)*(1+vibFactor); b=lum+(b-lum)*(1+vibFactor); lum=0.299*r+0.587*g+0.114*b; }
+            if(satVal!==0){ r=lum+(r-lum)*(1+satVal); g=lum+(g-lum)*(1+satVal); b=lum+(b-lum)*(1+satVal); }
+          }
+          if(vigVal!==0){ var ddx=px-cx, ddy=py-cy; var dist=Math.sqrt(ddx*ddx+ddy*ddy)/maxDist; var vf=1+vigVal*(dist*dist)*0.9; r*=vf; g*=vf; b*=vf; }
+          if(grainAmt>0){ var gn=((Math.sin(pixIdx*12.9898)*43758.5453)%1)*grainAmt*0.55; r+=gn; g+=gn; b+=gn; }
+          out[i]= r<0?0:r>255?255:r;
+          out[i+1]= g<0?0:g>255?255:g;
+          out[i+2]= b<0?0:b>255?255:b;
+          out[i+3]=a;
+        }
+        outCtx.putImageData(outData,0,0);
+        applyView();
+      }catch(err){
+        console.error(err); toast('処理中にエラーが発生しました。画像サイズを小さくしてお試しください。');
+      }finally{
+        processing=false; processingEl.classList.remove('show');
+      }
+    },30);
+  }
+
+  function applyView(){
+    // zoom
+    if(state.zoomMode==='fit'){
+      shell.style.width='100%'; shell.style.maxWidth='980px';
+      mainCanvas.style.width='100%'; mainCanvas.style.height='auto';
+      document.getElementById('zoomLabel').textContent='Fit';
+    }else{
+      var pct=Math.round(state.zoom*100);
+      document.getElementById('zoomLabel').textContent=pct+'%';
+      mainCanvas.style.width=(originalCanvas.width*state.zoom)+'px';
+      mainCanvas.style.maxWidth='none';
+      shell.style.width='auto';
+    }
+    // compare clipping
+    var isCompare = state.mode==='compare';
+    var showOrig = state.mode==='hold' && state.holding;
+    if(isCompare){
+      var x = state.comparePos*100;
+      compareCanvas.style.display='block';
+      compareCanvas.style.clipPath='inset(0 '+(100-x)+'% 0 0)';
+      compareCanvas.style.webkitClipPath='inset(0 '+(100-x)+'% 0 0)';
+      compareLine.style.display='block'; compareLine.style.left=x+'%';
+      labelBefore.style.display='block'; labelAfter.style.display='block';
+    }else if(showOrig){
+      compareCanvas.style.display='block';
+      compareCanvas.style.clipPath='inset(0 0 0 0)';
+      compareCanvas.style.webkitClipPath='inset(0 0 0 0)';
+      compareLine.style.display='none';
+      labelBefore.style.display='block'; labelAfter.style.display='none';
+    }else{
+      compareCanvas.style.display='none';
+      compareLine.style.display='none';
+      labelBefore.style.display='none'; labelAfter.style.display='none';
+    }
+  }
+
+  function setMode(mode){
+    state.mode=mode;
+    document.getElementById('modeAfter').classList.toggle('active', mode==='after');
+    document.getElementById('modeCompare').classList.toggle('active', mode==='compare');
+    document.getElementById('modeHold').classList.toggle('active', mode==='hold');
+    applyView();
+  }
+  document.getElementById('modeAfter').onclick=function(){setMode('after')};
+  document.getElementById('modeCompare').onclick=function(){setMode('compare')};
+  document.getElementById('modeHold').onclick=function(){setMode('hold')};
+
+  function updateCompareFromEvent(e){
+    var rect=shell.getBoundingClientRect();
+    var clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    var pos=(clientX-rect.left)/rect.width;
+    state.comparePos=Math.min(0.98,Math.max(0.02,pos));
+    applyView();
+  }
+  var draggingCompare=false;
+  shell.addEventListener('pointerdown',function(e){
+    if(!state.hasImage) return;
+    if(state.mode==='compare'){ draggingCompare=true; shell.setPointerCapture(e.pointerId); updateCompareFromEvent(e); }
+    if(state.mode==='hold'){ state.holding=true; applyView(); }
+  });
+  shell.addEventListener('pointermove',function(e){ if(draggingCompare) updateCompareFromEvent(e); });
+  shell.addEventListener('pointerup',function(){ draggingCompare=false; state.holding=false; applyView(); });
+  shell.addEventListener('pointercancel',function(){ draggingCompare=false; state.holding=false; applyView(); });
+  shell.addEventListener('pointerleave',function(){ if(state.mode==='hold'){state.holding=false; applyView();} });
+
+  // Zoom
+  document.getElementById('zoomIn').onclick=function(){ state.zoomMode='manual'; state.zoom=Math.min(3,(state.zoomMode==='manual'?state.zoom:1)+0.25); if(state.zoom===0.25) state.zoom=1.25; state.zoom=Math.min(3, state.zoom); applyView(); };
+  // fix zoom logic simpler:
+  document.getElementById('zoomIn').onclick=function(){ if(state.zoomMode==='fit'){state.zoom=1.25;} else {state.zoom=Math.min(3,state.zoom+0.25);} state.zoomMode='manual'; applyView(); };
+  document.getElementById('zoomOut').onclick=function(){ if(state.zoomMode==='fit'){state.zoom=0.75;} else {state.zoom=Math.max(0.25,state.zoom-0.25);} state.zoomMode='manual'; applyView(); };
+  document.getElementById('zoomFit').onclick=function(){ state.zoomMode='fit'; state.zoom=1; applyView(); };
+
+  function loadImage(img, name, size){
+    // cap size for performance: max dimension 2600
+    var maxDim=2600;
+    var scale=1;
+    if(Math.max(img.naturalWidth||img.width, img.naturalHeight||img.height)>maxDim){
+      scale=maxDim/Math.max(img.naturalWidth||img.width, img.naturalHeight||img.height);
+    }
+    var w=Math.round((img.naturalWidth||img.width)*scale);
+    var h=Math.round((img.naturalHeight||img.height)*scale);
+    originalCanvas.width=w; originalCanvas.height=h;
+    var ctx=originalCanvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0,w,h);
+    state.hasImage=true; state.fileName=name||'image'; state.origW=w; state.origH=h; state.fileSize=size||0;
+    state.zoomMode='fit'; state.zoom=1; state.comparePos=0.5;
+    dropzone.style.display='none'; editorEl.classList.add('show');
+    document.getElementById('btnDownload').disabled=false;
+    document.getElementById('btnDownloadTop').disabled=false;
+    document.getElementById('btnRotate').disabled=false;
+    document.getElementById('fileMeta').textContent=name+' ・ '+w+' × '+h+' px';
+    document.getElementById('imageInfo').innerHTML='<b>'+escapeHtml(name)+'</b><br>サイズ： '+w+' × '+h+' px'+(size?'<br>ファイル： '+fmtBytes(size):'')+(scale<1?'<br><span>※ 処理を軽くするため '+Math.round(scale*100)+'% に縮小して編集しています</span>':'')+'<br>状態： 修正を適用中（右側のスライダーで調整できます）';
+    processImage();
+    toast('画像を読み込みました。右側のスライダーで調整してください。');
+    // scroll stage into view on mobile
+    if(window.innerWidth<900){ window.scrollTo({top:0,behavior:'smooth'}); }
+  }
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]}); }
+
+  function handleFile(file){
+    if(!file) return;
+    if(!file.type || file.type.indexOf('image/')!==0){ toast('画像ファイルを選んでください（JPG / PNG / WebP など）'); return; }
+    var url=URL.createObjectURL(file);
+    var img=new Image();
+    img.onload=function(){ loadImage(img, file.name, file.size); URL.revokeObjectURL(url); };
+    img.onerror=function(){ toast('画像を読み込めませんでした。別のファイルでお試しください。'); URL.revokeObjectURL(url); };
+    img.src=url;
+  }
+
+  // Sample image: create a test scene then blur it
+  function createSample(){
+    var c=document.createElement('canvas'); c.width=1200; c.height=800;
+    var x=c.getContext('2d');
+    // sky / ground
+    var grad=x.createLinearGradient(0,0,0,800); grad.addColorStop(0,'#7ec8e3'); grad.addColorStop(0.55,'#d9eedd'); grad.addColorStop(0.56,'#5a9e4b'); grad.addColorStop(1,'#3d7a33');
+    x.fillStyle=grad; x.fillRect(0,0,1200,800);
+    // mountains
+    x.fillStyle='#5b7a8a'; x.beginPath(); x.moveTo(0,450); x.lineTo(260,210); x.lineTo(480,450); x.closePath(); x.fill();
+    x.fillStyle='#6d8fa0'; x.beginPath(); x.moveTo(340,450); x.lineTo(620,180); x.lineTo(900,450); x.closePath(); x.fill();
+    x.fillStyle='#fff'; x.beginPath(); x.moveTo(565,235); x.lineTo(620,180); x.lineTo(675,235); x.lineTo(640,215); x.lineTo(620,235); x.lineTo(598,215); x.closePath(); x.fill();
+    // sun
+    x.fillStyle='#ffd93d'; x.beginPath(); x.arc(1020,130,62,0,Math.PI*2); x.fill();
+    // house
+    x.fillStyle='#fff8ec'; x.fillRect(120,480,260,170);
+    x.fillStyle='#c0392b'; x.beginPath(); x.moveTo(95,485); x.lineTo(250,385); x.lineTo(405,485); x.closePath(); x.fill();
+    x.fillStyle='#5d3a1a'; x.fillRect(215,560,70,90);
+    x.fillStyle='#87ceeb'; x.fillRect(145,515,55,55); x.fillRect(300,515,55,55);
+    // sign with text
+    x.fillStyle='#111'; x.fillRect(620,520,460,150);
+    x.fillStyle='#fff'; x.font='900 52px sans-serif'; x.textAlign='center'; x.fillText('ブレ修正テスト',850,585);
+    x.font='700 28px sans-serif'; x.fillStyle='#ffd93d'; x.fillText('SHARPNESS  12345',850,630);
+    x.font='500 20px monospace'; x.fillStyle='#111'; x.textAlign='left'; x.fillText('この文字が読めれば補正成功です',640,720);
+    // flowers dots
+    var cols=['#ff6b9d','#ffd93d','#ff8c42','#fff'];
+    for(var i=0;i<120;i++){ x.fillStyle=cols[i%4]; x.beginPath(); x.arc(30+Math.random()*1140, 600+Math.random()*170, 5+Math.random()*5,0,Math.PI*2); x.fill(); }
+    // blur it to simulate blurry photo
+    var blurred=document.createElement('canvas'); blurred.width=1200; blurred.height=800;
+    var bx=blurred.getContext('2d'); try{bXFilter(bx)}catch(e){}
+    function bXFilter(ctx){ ctx.filter='blur(5px)'; }
+    bx.drawImage(c,0,0);
+    try{bx.filter='none'}catch(e){}
+    // slight second offset for motion feel
+    bx.globalAlpha=0.35; bx.drawImage(c,7,0); bx.globalAlpha=1;
+    var img=new Image();
+    img.onload=function(){ loadImage(img,'サンプル_ブレ写真.jpg',0); setPreset('auto'); };
+    img.src=blurred.toDataURL('image/jpeg',0.92);
+  }
+
+  // Events: open / browse / sample / new
+  function openPicker(){ fileInput.value=''; fileInput.click(); }
+  document.getElementById('btnOpenTop').onclick=openPicker;
+  document.getElementById('btnBrowse').onclick=openPicker;
+  document.getElementById('btnNew').onclick=openPicker;
+  fileInput.addEventListener('change',function(){ handleFile(fileInput.files[0]); });
+  document.getElementById('btnSample').onclick=createSample;
+  document.getElementById('btnSample2').onclick=createSample;
+
+  // Drag & drop
+  var dragCount=0;
+  window.addEventListener('dragenter',function(e){ e.preventDefault(); dragCount++; dragOverlay.classList.add('show'); dropzone.classList.add('dragging'); });
+  window.addEventListener('dragleave',function(e){ e.preventDefault(); dragCount--; if(dragCount<=0){dragCount=0; dragOverlay.classList.remove('show'); dropzone.classList.remove('dragging');} });
+  window.addEventListener('dragover',function(e){ e.preventDefault(); });
+  window.addEventListener('drop',function(e){ e.preventDefault(); dragCount=0; dragOverlay.classList.remove('show'); dropzone.classList.remove('dragging'); var f=e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f) handleFile(f); });
+  // paste
+  window.addEventListener('paste',function(e){ var items=e.clipboardData && e.clipboardData.files; if(items && items[0]) handleFile(items[0]); });
+
+  // Rotate
+  document.getElementById('btnRotate').onclick=function(){
+    if(!state.hasImage) return;
+    var tmp=document.createElement('canvas'); tmp.width=originalCanvas.height; tmp.height=originalCanvas.width;
+    var tctx=tmp.getContext('2d'); tctx.translate(tmp.width/2,tmp.height/2); tctx.rotate(Math.PI/2); tctx.drawImage(originalCanvas,-originalCanvas.width/2,-originalCanvas.height/2);
+    originalCanvas.width=tmp.width; originalCanvas.height=tmp.height;
+    originalCanvas.getContext('2d').drawImage(tmp,0,0);
+    state.origW=tmp.width; state.origH=tmp.height;
+    document.getElementById('fileMeta').textContent=state.fileName+' ・ '+tmp.width+' × '+tmp.height+' px';
+    processImage(); toast('90°回転しました');
+  };
+
+  // Reset
+  function doReset(){
+    KEYS.forEach(function(k){ controls[k].value= (k==='deblur'||k==='detail'||k==='fine'||k==='noise'||k==='cnoise'||k==='clarity')?0:DEFAULTS[k]; });
+    // full reset zeroes sharpening too, keep neutral tone/color defaults
+    controls.radius.value=DEFAULTS.radius; controls.threshold.value=DEFAULTS.threshold; controls.halo.value=DEFAULTS.halo; controls.gamma.value=1; controls.contrast.value=0; controls.sat.value=0;
+    autoLightOn=false; document.getElementById('btnAutoLight').setAttribute('aria-pressed','false');
+    document.querySelectorAll('.preset').forEach(function(el){el.classList.remove('active')});
+    syncLabels(); scheduleProcess(); toast('すべての調整をリセットしました');
+  }
+  document.getElementById('btnReset').onclick=doReset;
+  document.getElementById('btnReset2').onclick=doReset;
+
+  // Download
+  function doDownload(){
+    if(!state.hasImage){ toast('先に画像を読み込んでください'); return; }
+    var format=document.getElementById('selFormat').value;
+    var q=parseFloat(document.getElementById('selQuality').value);
+    var ext= format==='image/png'?'png': format==='image/webp'?'webp':'jpg';
+    var base=(state.fileName||'photo').replace(/\.[^.]+$/,'');
+    var name=base+'_修正済み.'+ext;
+    if(mainCanvas.toBlob){
+      mainCanvas.toBlob(function(blob){
+        if(!blob){ toast('保存に失敗しました'); return; }
+        var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
+        toast('保存しました： '+name);
+      }, format, q);
+    }else{
+      var a=document.createElement('a'); a.href=mainCanvas.toDataURL(format,q); a.download=name; a.click(); toast('保存しました： '+name);
+    }
+  }
+  document.getElementById('btnDownload').onclick=doDownload;
+  document.getElementById('btnDownloadTop').onclick=doDownload;
+
+  syncLabels();
+})();
+</script>
+</body>
+</html>
