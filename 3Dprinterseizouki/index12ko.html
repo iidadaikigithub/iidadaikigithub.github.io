@@ -27,7 +27,7 @@ label{font-size:12px;color:#b9c3d3}
 input[type=range]{width:120px;vertical-align:middle}
 input[type=number]{width:74px;padding:6px;background:#10141d;color:#e5eaf2;border:1px solid #3a465c;border-radius:5px}
 input[type=file]{display:none}
-.draw-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
+.draw-wrap{position:relative;width:100%;aspect-ratio:1/1;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
 #drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 #drawGrid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,#52607926 1px,transparent 1px),linear-gradient(to bottom,#52607926 1px,transparent 1px);background-size:25% 33.3333%}
 .hint{font-size:11px;line-height:1.55;color:#9da9ba;margin:7px 0}
@@ -55,13 +55,13 @@ input[type=file]{display:none}
   <section class="card">
     <h2>できあがり（ドラッグで回転・ホイールで拡大）</h2>
     <div id="viewport">
-      <div class="view-note">土台：12個（4×3）・1マス約25mm　／　STLはmm単位</div>
+      <div class="view-note">土台：20cm×20cm・12個（4×3）・すきまあり　／　STLはmm単位</div>
     </div>
   </section>
   <section class="card">
     <h2>絵をかく・画像を読みこむ</h2>
     <div class="draw-wrap">
-      <canvas id="drawing" width="640" height="480" aria-label="立体にする絵を描く場所"></canvas>
+      <canvas id="drawing" width="640" height="640" aria-label="立体にする絵を描く場所"></canvas>
       <div id="drawGrid"></div>
     </div>
     <div class="controls">
@@ -85,18 +85,18 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は土台12個の位置です。マウスまたはタッチで黒くぬった部分が、選んだ高さだけ上がります。白黒画像はたて横の比率を保って読みこみ、黒いほど高く、白い部分は土台の高さのままです。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmのスタンプ台の上に、12個がすきまをあけて並びます。マウスまたはタッチで黒くぬった部分が、選んだ高さだけ上がります。白黒画像はたて横の比率を保って読みこみ、黒いほど高く、白い部分は土台の高さのままです。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
 <script>
 (() => {
   'use strict';
-  const WIDTH = 100;
-  const DEPTH = 75;
+  const WIDTH = 200;
+  const DEPTH = 200;
   const BASE_HEIGHT = 3;
-  const GRID_W = 80;
-  const GRID_H = 60;
+  const GRID_W = 96;
+  const GRID_H = 96;
   const drawCanvas = document.getElementById('drawing');
   const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
   const viewport = document.getElementById('viewport');
@@ -104,10 +104,10 @@ input[type=file]{display:none}
   let painting = false;
   let erase = false;
   let dirty = true;
-  let view, camera, renderer, model, baseHeightMap;
+  let view, camera, renderer, model, regionMap;
   let theta = 0.65;
   let phi = 0.9;
-  let distance = 175;
+  let distance = 320;
   let drag = null;
   let paintFrame = 0;
 
@@ -154,12 +154,12 @@ input[type=file]{display:none}
     });
   }
 
-  function getBaseMap() {
-    const map = new Float32Array(GRID_W * GRID_H);
+  function getRegionMap() {
+    const map = new Uint8Array(GRID_W * GRID_H);
     const tileW = GRID_W / 4;
     const tileH = GRID_H / 3;
-    const gapX = Math.max(1, Math.round(tileW * 0.09));
-    const gapZ = Math.max(1, Math.round(tileH * 0.09));
+    const gapX = Math.max(1, Math.round(tileW * 0.12));
+    const gapZ = Math.max(1, Math.round(tileH * 0.12));
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 4; col++) {
         const x0 = Math.round(col * tileW + gapX / 2);
@@ -167,7 +167,7 @@ input[type=file]{display:none}
         const y0 = Math.round(row * tileH + gapZ / 2);
         const y1 = Math.round((row + 1) * tileH - gapZ / 2);
         for (let y = y0; y < y1; y++) {
-          for (let x = x0; x < x1; x++) map[y * GRID_W + x] = BASE_HEIGHT;
+          for (let x = x0; x < x1; x++) map[y * GRID_W + x] = 1;
         }
       }
     }
@@ -175,19 +175,21 @@ input[type=file]{display:none}
   }
 
   function buildTriangles() {
-    const map = baseHeightMap;
     const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
     const raised = new Float32Array(GRID_W * GRID_H);
     const maxHeight = Number(document.getElementById('height').value) * 10;
     for (let y = 0; y < GRID_H; y++) {
       for (let x = 0; x < GRID_W; x++) {
         const i = y * GRID_W + x;
-        if (!map[i]) continue;
-        const sx = Math.min(drawCanvas.width - 1, Math.floor((x + 0.5) * drawCanvas.width / GRID_W));
-        const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
-        const p = (sy * drawCanvas.width + sx) * 4;
-        const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
-        raised[i] = map[i] + darkness * maxHeight;
+        let h = BASE_HEIGHT;
+        if (regionMap[i]) {
+          const sx = Math.min(drawCanvas.width - 1, Math.floor((x + 0.5) * drawCanvas.width / GRID_W));
+          const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
+          const p = (sy * drawCanvas.width + sx) * 4;
+          const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
+          h = BASE_HEIGHT + darkness * maxHeight;
+        }
+        raised[i] = h;
       }
     }
 
@@ -206,7 +208,6 @@ input[type=file]{display:none}
       for (let x = 0; x < GRID_W; x++) {
         const i = z * GRID_W + x;
         const top = raised[i];
-        if (!top) continue;
         const x0 = x, x1 = x + 1, z0 = z, z1 = z + 1;
         quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0));
         quad(point(x0, 0, z0), point(x1, 0, z0), point(x1, 0, z1), point(x0, 0, z1));
@@ -275,12 +276,12 @@ input[type=file]{display:none}
     viewport.appendChild(renderer.domElement);
     view.add(new THREE.HemisphereLight(0xdce9ff, 0x3c4658, 2.1));
     const light = new THREE.DirectionalLight(0xffffff, 2.5);
-    light.position.set(-45, 80, 55);
+    light.position.set(-90, 160, 110);
     view.add(light);
-    const grid = new THREE.GridHelper(120, 12, 0x56647b, 0x394252);
+    const grid = new THREE.GridHelper(240, 12, 0x56647b, 0x394252);
     grid.position.y = -0.08;
     view.add(grid);
-    baseHeightMap = getBaseMap();
+    regionMap = getRegionMap();
     resize();
     buildModel();
   }
@@ -460,7 +461,7 @@ input[type=file]{display:none}
   viewport.addEventListener('pointerup', stopOrbit);
   viewport.addEventListener('pointercancel', stopOrbit);
   viewport.addEventListener('wheel', event => {
-    distance = Math.max(90, Math.min(360, distance * (event.deltaY > 0 ? 1.08 : 0.92)));
+    distance = Math.max(120, Math.min(600, distance * (event.deltaY > 0 ? 1.08 : 0.92)));
     updateCamera();
     event.preventDefault();
   }, { passive: false });
