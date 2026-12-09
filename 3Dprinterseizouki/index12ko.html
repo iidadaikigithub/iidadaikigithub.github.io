@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>えをかいて立体にする 3Dプリンター</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:"Meiryo","Yu Gothic","Noto Sans JP",sans-serif;background:#10131a;color:#e5eaf2}
+body{display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:#1b212e;border-bottom:1px solid #30394b}
+h1{font-size:17px;margin:0;color:#d9e6ff}
+.top-link{color:#a9c5ff;font-size:13px;margin-left:auto}
+main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:12px;padding:12px;flex:1;min-height:0}
+.card{background:#171c27;border:1px solid #2a3345;border-radius:10px;padding:12px;min-width:0}
+.card h2{font-size:14px;margin:0 0 8px;color:#cfe0ff}
+#viewport{position:relative;min-height:480px;height:calc(100vh - 120px);max-height:900px;overflow:hidden;border-radius:7px;background:#10131a}
+#viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.view-note{position:absolute;left:10px;bottom:8px;color:#b8c2d2;background:#10131acc;padding:5px 8px;border-radius:5px;font-size:11px;pointer-events:none}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+button,.file-button{font:inherit;font-size:13px;color:#e5eaf2;background:#273248;border:1px solid #43516c;border-radius:6px;padding:7px 11px;cursor:pointer}
+button:hover,.file-button:hover{background:#344363}
+button.primary{background:#286749;border-color:#408a62}
+button.danger{background:#572b34;border-color:#914553}
+button.active{background:#365fae;border-color:#6f99ed}
+label{font-size:12px;color:#b9c3d3}
+input[type=range]{width:120px;vertical-align:middle}
+input[type=number]{width:74px;padding:6px;background:#10141d;color:#e5eaf2;border:1px solid #3a465c;border-radius:5px}
+input[type=file]{display:none}
+.draw-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
+#drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#drawGrid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,#52607926 1px,transparent 1px),linear-gradient(to bottom,#52607926 1px,transparent 1px);background-size:25% 33.3333%}
+.hint{font-size:11px;line-height:1.55;color:#9da9ba;margin:7px 0}
+.status{font-size:12px;color:#a8c9ff;min-height:18px}
+.height-output{font-size:12px;color:#cfe0ff;min-width:46px}
+.separator{width:1px;height:28px;background:#30394b}
+@media(max-width:850px){
+  main{grid-template-columns:1fr}
+  #viewport{height:52vh;min-height:330px}
+}
+@media(max-width:480px){
+  header{padding:9px 10px}
+  main{padding:8px;gap:8px}
+  .card{padding:9px}
+  .top-link{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>えをかいて立体にする 3Dプリンター</h1>
+  <a class="top-link" href="index.html">もとの造形エディタへ</a>
+</header>
+<main>
+  <section class="card">
+    <h2>できあがり（ドラッグで回転・ホイールで拡大）</h2>
+    <div id="viewport">
+      <div class="view-note">土台：12個（4×3）・1マス約25mm　／　STLはmm単位</div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>絵をかく・画像を読みこむ</h2>
+    <div class="draw-wrap">
+      <canvas id="drawing" width="640" height="480" aria-label="立体にする絵を描く場所"></canvas>
+      <div id="drawGrid"></div>
+    </div>
+    <div class="controls">
+      <label for="height">黒い部分の高さ</label>
+      <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
+      <span class="height-output" id="heightLabel">0.5 cm</span>
+    </div>
+    <div class="controls">
+      <button id="pen" class="active" type="button">えをかく</button>
+      <button id="eraser" type="button">けす</button>
+      <label for="brush">太さ</label>
+      <input id="brush" type="range" min="4" max="72" value="24">
+      <button id="clear" class="danger" type="button">ぜんぶけす</button>
+    </div>
+    <div class="controls">
+      <label class="file-button" for="imageFile">白黒画像を読みこむ</label>
+      <input id="imageFile" type="file" accept="image/*">
+      <label class="file-button" for="projectFile">JSONをひらく</label>
+      <input id="projectFile" type="file" accept=".json,application/json">
+      <button id="saveProject" type="button">JSONで保存</button>
+      <button id="download" class="primary" type="button">STLをダウンロード</button>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <p class="hint">マス目は土台12個の位置です。マウスまたはタッチで黒くぬった部分が、選んだ高さだけ上がります。白黒画像はたて横の比率を保って読みこみ、黒いほど高く、白い部分は土台の高さのままです。画像はこの端末の中だけで処理されます。</p>
+  </section>
+</main>
+<script src="bundle.js"></script>
+<script>
+(() => {
+  'use strict';
+  const WIDTH = 100;
+  const DEPTH = 75;
+  const BASE_HEIGHT = 3;
+  const GRID_W = 80;
+  const GRID_H = 60;
+  const drawCanvas = document.getElementById('drawing');
+  const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
+  const viewport = document.getElementById('viewport');
+  const status = document.getElementById('status');
+  let painting = false;
+  let erase = false;
+  let dirty = true;
+  let view, camera, renderer, model, baseHeightMap;
+  let theta = 0.65;
+  let phi = 0.9;
+  let distance = 175;
+  let drag = null;
+  let paintFrame = 0;
+
+  function setStatus(message) {
+    status.textContent = message;
+  }
+
+  function setWhiteCanvas() {
+    drawCtx.fillStyle = '#fff';
+    drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+    dirty = true;
+    scheduleBuild();
+  }
+
+  function drawAt(event) {
+    const rect = drawCanvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * drawCanvas.width / rect.width;
+    const y = (event.clientY - rect.top) * drawCanvas.height / rect.height;
+    drawCtx.fillStyle = erase ? '#fff' : '#000';
+    drawCtx.strokeStyle = drawCtx.fillStyle;
+    drawCtx.lineWidth = Number(document.getElementById('brush').value);
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+    if (drawCtx.lastPoint) {
+      drawCtx.beginPath();
+      drawCtx.moveTo(drawCtx.lastPoint.x, drawCtx.lastPoint.y);
+      drawCtx.lineTo(x, y);
+      drawCtx.stroke();
+    } else {
+      drawCtx.beginPath();
+      drawCtx.arc(x, y, drawCtx.lineWidth / 2, 0, Math.PI * 2);
+      drawCtx.fill();
+    }
+    drawCtx.lastPoint = { x, y };
+    dirty = true;
+    scheduleBuild();
+  }
+
+  function scheduleBuild() {
+    if (paintFrame) return;
+    paintFrame = requestAnimationFrame(() => {
+      paintFrame = 0;
+      if (dirty) buildModel();
+    });
+  }
+
+  function getBaseMap() {
+    const map = new Float32Array(GRID_W * GRID_H);
+    const tileW = GRID_W / 4;
+    const tileH = GRID_H / 3;
+    const gapX = Math.max(1, Math.round(tileW * 0.09));
+    const gapZ = Math.max(1, Math.round(tileH * 0.09));
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 4; col++) {
+        const x0 = Math.round(col * tileW + gapX / 2);
+        const x1 = Math.round((col + 1) * tileW - gapX / 2);
+        const y0 = Math.round(row * tileH + gapZ / 2);
+        const y1 = Math.round((row + 1) * tileH - gapZ / 2);
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) map[y * GRID_W + x] = BASE_HEIGHT;
+        }
+      }
+    }
+    return map;
+  }
+
+  function buildTriangles() {
+    const map = baseHeightMap;
+    const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+    const raised = new Float32Array(GRID_W * GRID_H);
+    const maxHeight = Number(document.getElementById('height').value) * 10;
+    for (let y = 0; y < GRID_H; y++) {
+      for (let x = 0; x < GRID_W; x++) {
+        const i = y * GRID_W + x;
+        if (!map[i]) continue;
+        const sx = Math.min(drawCanvas.width - 1, Math.floor((x + 0.5) * drawCanvas.width / GRID_W));
+        const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
+        const p = (sy * drawCanvas.width + sx) * 4;
+        const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
+        raised[i] = map[i] + darkness * maxHeight;
+      }
+    }
+
+    const positions = [];
+    function tri(a, b, c) {
+      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    }
+    function quad(a, b, c, d) {
+      tri(a, b, c);
+      tri(a, c, d);
+    }
+    const dx = WIDTH / GRID_W;
+    const dz = DEPTH / GRID_H;
+    const point = (x, y, z) => [x * dx - WIDTH / 2, y, z * dz - DEPTH / 2];
+    for (let z = 0; z < GRID_H; z++) {
+      for (let x = 0; x < GRID_W; x++) {
+        const i = z * GRID_W + x;
+        const top = raised[i];
+        if (!top) continue;
+        const x0 = x, x1 = x + 1, z0 = z, z1 = z + 1;
+        quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0));
+        quad(point(x0, 0, z0), point(x1, 0, z0), point(x1, 0, z1), point(x0, 0, z1));
+
+        const west = x ? raised[i - 1] : 0;
+        const east = x + 1 < GRID_W ? raised[i + 1] : 0;
+        const north = z ? raised[i - GRID_W] : 0;
+        const south = z + 1 < GRID_H ? raised[i + GRID_W] : 0;
+        if (top > west) quad(point(x0, west, z0), point(x0, west, z1), point(x0, top, z1), point(x0, top, z0));
+        if (top > east) quad(point(x1, east, z0), point(x1, top, z0), point(x1, top, z1), point(x1, east, z1));
+        if (top > north) quad(point(x0, north, z0), point(x0, top, z0), point(x1, top, z0), point(x1, north, z0));
+        if (top > south) quad(point(x0, south, z1), point(x1, south, z1), point(x1, top, z1), point(x0, top, z1));
+      }
+    }
+    return positions;
+  }
+
+  function buildModel() {
+    dirty = false;
+    if (!renderer) return;
+    const positions = buildTriangles();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    if (model) {
+      view.remove(model);
+      model.geometry.dispose();
+    }
+    model = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x7fb5e8, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide }));
+    view.add(model);
+    renderer.render(view, camera);
+    setStatus('黒い部分が高くなります。STLはmmで出力されます。');
+  }
+
+  function updateCamera() {
+    if (!camera || !renderer) return;
+    camera.position.set(
+      distance * Math.sin(phi) * Math.sin(theta),
+      distance * Math.cos(phi),
+      distance * Math.sin(phi) * Math.cos(theta)
+    );
+    camera.lookAt(0, 4, 0);
+    renderer.render(view, camera);
+  }
+
+  function resize() {
+    if (!renderer) return;
+    const w = Math.max(1, viewport.clientWidth);
+    const h = Math.max(1, viewport.clientHeight);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    updateCamera();
+  }
+
+  function init3D() {
+    if (typeof THREE === 'undefined') {
+      setStatus('3D表示ライブラリを読みこめませんでした。');
+      return;
+    }
+    view = new THREE.Scene();
+    view.background = new THREE.Color(0x10131a);
+    camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1000);
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    viewport.appendChild(renderer.domElement);
+    view.add(new THREE.HemisphereLight(0xdce9ff, 0x3c4658, 2.1));
+    const light = new THREE.DirectionalLight(0xffffff, 2.5);
+    light.position.set(-45, 80, 55);
+    view.add(light);
+    const grid = new THREE.GridHelper(120, 12, 0x56647b, 0x394252);
+    grid.position.y = -0.08;
+    view.add(grid);
+    baseHeightMap = getBaseMap();
+    resize();
+    buildModel();
+  }
+
+  function exportSTL() {
+    if (dirty) buildModel();
+    if (!model) {
+      setStatus('3Dモデルを作成できませんでした。');
+      return;
+    }
+    const attr = model.geometry.getAttribute('position');
+    const count = attr.count / 3;
+    const buffer = new ArrayBuffer(84 + count * 50);
+    const data = new DataView(buffer);
+    data.setUint32(80, count, true);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), ac = new THREE.Vector3(), normal = new THREE.Vector3();
+    let offset = 84;
+    for (let i = 0; i < attr.count; i += 3) {
+      a.fromBufferAttribute(attr, i);
+      b.fromBufferAttribute(attr, i + 1);
+      c.fromBufferAttribute(attr, i + 2);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      normal.crossVectors(ab, ac).normalize();
+      for (const n of [normal.x, normal.y, normal.z, a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]) {
+        data.setFloat32(offset, n, true);
+        offset += 4;
+      }
+      data.setUint16(offset, 0, true);
+      offset += 2;
+    }
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'model/stl' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'oekaki-3d.stl';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus('STLをダウンロードしました。');
+  }
+
+  function saveProject() {
+    const project = {
+      format: 'oekaki-3d-project',
+      version: 1,
+      heightCm: Number(document.getElementById('height').value),
+      brushSize: Number(document.getElementById('brush').value),
+      drawingPng: drawCanvas.toDataURL('image/png')
+    };
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'oekaki-3d.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus('絵と高さの設定をJSONで保存しました。');
+  }
+
+  function openProject(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      let project;
+      try {
+        project = JSON.parse(reader.result);
+      } catch {
+        setStatus('JSONを読みこめませんでした。ファイルの内容を確認してください。');
+        return;
+      }
+      if (!project || project.format !== 'oekaki-3d-project' || project.version !== 1 ||
+          typeof project.drawingPng !== 'string' || !project.drawingPng.startsWith('data:image/png;base64,') ||
+          !Number.isFinite(project.heightCm) || project.heightCm < 0.1 || project.heightCm > 3 ||
+          Math.round(project.heightCm * 10) !== project.heightCm * 10 ||
+          !Number.isInteger(project.brushSize) || project.brushSize < 4 || project.brushSize > 72) {
+        setStatus('このJSONファイルは読みこめません。保存したプロジェクトJSONを選んでください。');
+        return;
+      }
+      const image = new Image();
+      image.onload = () => {
+        setWhiteCanvas();
+        const scale = Math.min(drawCanvas.width / image.width, drawCanvas.height / image.height);
+        const width = image.width * scale;
+        const height = image.height * scale;
+        drawCtx.drawImage(image, (drawCanvas.width - width) / 2, (drawCanvas.height - height) / 2, width, height);
+        document.getElementById('height').value = String(project.heightCm);
+        document.getElementById('heightLabel').textContent = project.heightCm.toFixed(1) + ' cm';
+        document.getElementById('brush').value = String(project.brushSize);
+        dirty = true;
+        scheduleBuild();
+        setStatus('JSONを読みこみました。絵と高さの設定を復元しました。');
+      };
+      image.onerror = () => setStatus('JSON内の画像を読みこめませんでした。');
+      image.src = project.drawingPng;
+    };
+    reader.onerror = () => setStatus('JSONファイルを読みこめませんでした。');
+    reader.readAsText(file);
+  }
+
+  drawCanvas.addEventListener('pointerdown', event => {
+    painting = true;
+    drawCtx.lastPoint = null;
+    drawCanvas.setPointerCapture(event.pointerId);
+    drawAt(event);
+    event.preventDefault();
+  });
+  drawCanvas.addEventListener('pointermove', event => {
+    if (painting) drawAt(event);
+  });
+  function stopPainting() {
+    painting = false;
+    drawCtx.lastPoint = null;
+  }
+  drawCanvas.addEventListener('pointerup', stopPainting);
+  drawCanvas.addEventListener('pointercancel', stopPainting);
+  drawCanvas.addEventListener('lostpointercapture', stopPainting);
+
+  document.getElementById('pen').addEventListener('click', () => {
+    erase = false;
+    document.getElementById('pen').classList.add('active');
+    document.getElementById('eraser').classList.remove('active');
+  });
+  document.getElementById('eraser').addEventListener('click', () => {
+    erase = true;
+    document.getElementById('eraser').classList.add('active');
+    document.getElementById('pen').classList.remove('active');
+  });
+  document.getElementById('clear').addEventListener('click', setWhiteCanvas);
+  document.getElementById('height').addEventListener('input', event => {
+    document.getElementById('heightLabel').textContent = event.target.value + ' cm';
+    dirty = true;
+    scheduleBuild();
+  });
+  document.getElementById('imageFile').addEventListener('change', event => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const image = new Image();
+    image.onload = () => {
+      setWhiteCanvas();
+      const scale = Math.min(drawCanvas.width / image.width, drawCanvas.height / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      drawCtx.drawImage(image, (drawCanvas.width - width) / 2, (drawCanvas.height - height) / 2, width, height);
+      URL.revokeObjectURL(image.src);
+      dirty = true;
+      scheduleBuild();
+      setStatus('画像を読みこみました。黒い部分が高くなります。');
+    };
+    image.onerror = () => {
+      setStatus('画像を読みこめませんでした。別の画像を選んでください。');
+      URL.revokeObjectURL(image.src);
+    };
+    image.src = URL.createObjectURL(file);
+    event.target.value = '';
+  });
+  document.getElementById('projectFile').addEventListener('change', event => {
+    const file = event.target.files && event.target.files[0];
+    if (file) openProject(file);
+    event.target.value = '';
+  });
+  document.getElementById('saveProject').addEventListener('click', saveProject);
+  document.getElementById('download').addEventListener('click', exportSTL);
+
+  viewport.addEventListener('pointerdown', event => {
+    if (event.target !== renderer.domElement) return;
+    drag = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
+    renderer.domElement.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    theta -= (event.clientX - drag.x) * 0.008;
+    phi = Math.max(0.18, Math.min(1.48, phi + (event.clientY - drag.y) * 0.008));
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    updateCamera();
+  });
+  function stopOrbit() { drag = null; }
+  viewport.addEventListener('pointerup', stopOrbit);
+  viewport.addEventListener('pointercancel', stopOrbit);
+  viewport.addEventListener('wheel', event => {
+    distance = Math.max(90, Math.min(360, distance * (event.deltaY > 0 ? 1.08 : 0.92)));
+    updateCamera();
+    event.preventDefault();
+  }, { passive: false });
+  window.addEventListener('resize', resize);
+
+  setWhiteCanvas();
+  init3D();
+})();
+</script>
+</body>
+</html>
