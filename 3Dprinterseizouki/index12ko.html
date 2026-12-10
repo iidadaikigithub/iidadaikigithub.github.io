@@ -88,8 +88,8 @@ input[type=file]{display:none}
       <span class="height-output" id="heightLabel">0.5 cm</span>
       <label for="mirror">左右</label>
       <select id="mirror" aria-label="左右反転の設定">
-        <option value="yes" selected>反転する</option>
-        <option value="no">反転しない</option>
+        <option value="no" selected>左右を反転しない</option>
+        <option value="yes">左右を反転する</option>
       </select>
       <label for="smoothMode">表面</label>
       <select id="smoothMode" aria-label="表面モード">
@@ -226,54 +226,95 @@ input[type=file]{display:none}
       }
     }
     if (smooth) {
-      const blurred = new Float32Array(darknessMap.length);
-      for (let y = 0; y < GRID_H; y++) {
-        for (let x = 0; x < GRID_W; x++) {
-          const i = y * GRID_W + x;
-          if (!regionMap[i]) continue;
-          let sum = 0;
-          let weight = 0;
-          for (let oy = -1; oy <= 1; oy++) {
-            for (let ox = -1; ox <= 1; ox++) {
-              const sx = x + ox;
-              const sy = y + oy;
-              if (sx < 0 || sx >= GRID_W || sy < 0 || sy >= GRID_H) continue;
-              const ni = sy * GRID_W + sx;
-              if (!regionMap[ni]) continue;
-              const w = ox === 0 && oy === 0 ? 4 : (ox === 0 || oy === 0 ? 2 : 1);
-              sum += darknessMap[ni] * w;
-              weight += w;
+      let source = darknessMap;
+      for (let pass = 0; pass < 2; pass++) {
+        const blurred = new Float32Array(source.length);
+        for (let y = 0; y < GRID_H; y++) {
+          for (let x = 0; x < GRID_W; x++) {
+            const i = y * GRID_W + x;
+            if (!regionMap[i]) continue;
+            let sum = 0;
+            let weight = 0;
+            for (let oy = -1; oy <= 1; oy++) {
+              for (let ox = -1; ox <= 1; ox++) {
+                const sx = x + ox;
+                const sy = y + oy;
+                if (sx < 0 || sx >= GRID_W || sy < 0 || sy >= GRID_H) continue;
+                const ni = sy * GRID_W + sx;
+                if (!regionMap[ni]) continue;
+                const w = ox === 0 && oy === 0 ? 4 : (ox === 0 || oy === 0 ? 2 : 1);
+                sum += source[ni] * w;
+                weight += w;
+              }
             }
+            blurred[i] = weight ? sum / weight : 0;
           }
-          blurred[i] = weight ? sum / weight : 0;
         }
+        source = blurred;
       }
-      for (let i = 0; i < darknessMap.length; i++) {
-        darknessMap[i] = blurred[i];
-      }
+      darknessMap.set(source);
     }
     for (let i = 0; i < raised.length; i++) {
       raised[i] = regionMap[i] ? BASE_HEIGHT + darknessMap[i] * maxHeight : 0;
     }
 
     const positions = [];
-    function tri(a, b, c) {
-      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    const normals = [];
+    function normalOf(a, b, c) {
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      let nx = ab[1] * ac[2] - ab[2] * ac[1];
+      let ny = ab[2] * ac[0] - ab[0] * ac[2];
+      let nz = ab[0] * ac[1] - ab[1] * ac[0];
+      const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      return [nx / length, ny / length, nz / length];
     }
-    function quad(a, b, c, d) {
-      tri(a, b, c);
-      tri(a, c, d);
+    function tri(a, b, c, na, nb, nc) {
+      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      const n = normalOf(a, b, c);
+      const va = na || n;
+      const vb = nb || n;
+      const vc = nc || n;
+      normals.push(...va, ...vb, ...vc);
+    }
+    function quad(a, b, c, d, na, nb, nc, nd) {
+      tri(a, b, c, na, nb, nc);
+      tri(a, c, d, na, nc, nd);
     }
     const dx = WIDTH / GRID_W;
     const dz = DEPTH / GRID_H;
     const point = (x, y, z) => [x * dx - WIDTH / 2, y, z * dz - DEPTH / 2];
+    const topNormal = (x, z) => {
+      if (!smooth) return [0, 1, 0];
+      const heightAt = (sx, sz) => {
+        if (sx < 0 || sx >= GRID_W || sz < 0 || sz >= GRID_H) return 0;
+        const ni = sz * GRID_W + sx;
+        return regionMap[ni] ? raised[ni] : 0;
+      };
+      const west = heightAt(x - 1, z);
+      const east = heightAt(x + 1, z);
+      const north = heightAt(x, z - 1);
+      const south = heightAt(x, z + 1);
+      const nx = -(east - west) / (2 * dx);
+      const nz = -(south - north) / (2 * dz);
+      const length = Math.sqrt(nx * nx + 1 + nz * nz);
+      return [nx / length, 1 / length, nz / length];
+    };
     for (let z = 0; z < GRID_H; z++) {
       for (let x = 0; x < GRID_W; x++) {
         const i = z * GRID_W + x;
         if (!regionMap[i]) continue;
         const top = raised[i];
         const x0 = x, x1 = x + 1, z0 = z, z1 = z + 1;
-        quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0));
+        if (smooth) {
+          const n00 = topNormal(x0, z0);
+          const n01 = topNormal(x0, z1);
+          const n11 = topNormal(x1, z1);
+          const n10 = topNormal(x1, z0);
+          quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0), n00, n01, n11, n10);
+        } else {
+          quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0));
+        }
         quad(point(x0, 0, z0), point(x1, 0, z0), point(x1, 0, z1), point(x0, 0, z1));
 
         const west = x ? raised[i - 1] : 0;
@@ -286,16 +327,17 @@ input[type=file]{display:none}
         if (top > south) quad(point(x0, south, z1), point(x1, south, z1), point(x1, top, z1), point(x0, top, z1));
       }
     }
-    return positions;
+    return { positions, normals };
   }
 
   function buildModel() {
     dirty = false;
     if (!renderer) return;
-    const positions = buildTriangles();
+    const surface = buildTriangles();
+    const positions = surface.positions;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.computeVertexNormals();
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(surface.normals, 3));
     if (model) {
       view.remove(model);
       model.geometry.dispose();
@@ -443,7 +485,7 @@ input[type=file]{display:none}
         document.getElementById('height').value = String(project.heightCm);
         document.getElementById('heightLabel').textContent = project.heightCm.toFixed(1) + ' cm';
         document.getElementById('brush').value = String(project.brushSize);
-        document.getElementById('mirror').value = project.mirror === false ? 'no' : 'yes';
+        document.getElementById('mirror').value = project.mirror === true ? 'yes' : 'no';
         document.getElementById('smoothMode').value =
           project.smoothMode === 'hard' ? 'hard' : 'smooth';
         const enabledTiles = project.activeTiles || new Array(12).fill(true);
@@ -500,10 +542,16 @@ input[type=file]{display:none}
   document.getElementById('mirror').addEventListener('change', () => {
     dirty = true;
     scheduleBuild();
+    setStatus(document.getElementById('mirror').value === 'yes'
+      ? '左右を反転して出力します。'
+      : '左右を反転せず出力します。');
   });
   document.getElementById('smoothMode').addEventListener('change', () => {
     dirty = true;
     scheduleBuild();
+    setStatus(document.getElementById('smoothMode').value === 'smooth'
+      ? 'なめらかモードにしました。'
+      : 'カクカクモードにしました。');
   });
   tileToggles.addEventListener('change', event => {
     if (!(event.target instanceof HTMLInputElement) || event.target.dataset.tile === undefined) return;
