@@ -88,6 +88,7 @@ input[type=file]{display:none}
       <label for="baseThickness">土台の厚み</label>
       <input id="baseThickness" type="range" min="1" max="10" step="1" value="3">
       <span class="height-output" id="baseThicknessLabel">3 mm</span>
+      <label><input id="outerFence" type="checkbox" checked>外枠・柵をつける</label>
     </div>
     <div class="controls">
       <label for="mirror">左右</label>
@@ -112,7 +113,7 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は細かいグリッドと、12個のスタンプ位置（4×3）を示します。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。土台の厚みは1〜10mmで、12個すべてに適用されます。番号のチェックを外すと、その台座は出力されません。左右で反転する・しないを選べます。表面はカドトリで黒か白の一律の高さにします。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は細かいグリッドと、12個のスタンプ位置（4×3）を示します。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。土台の厚みは1〜10mmで、12個すべてに適用されます。番号のチェックを外すと、その台座は出力されません。「外枠・柵をつける」をオンにすると、台座ごとの外周に一周の柵をつけます。左右で反転する・しないを選べます。表面はカドトリで黒か白の一律の高さにします。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
@@ -204,6 +205,34 @@ input[type=file]{display:none}
     return map;
   }
 
+  function getFenceMap() {
+    const map = new Uint8Array(GRID_W * GRID_H);
+    if (!document.getElementById('outerFence').checked) return map;
+    const tileW = GRID_W / 4;
+    const tileH = GRID_H / 3;
+    const gapX = Math.max(1, Math.round(tileW * 0.12));
+    const gapZ = Math.max(1, Math.round(tileH * 0.12));
+    const fenceWidth = 2;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 4; col++) {
+        if (!activeTiles[row * 4 + col]) continue;
+        const x0 = Math.round(col * tileW + gapX / 2);
+        const x1 = Math.round((col + 1) * tileW - gapX / 2);
+        const y0 = Math.round(row * tileH + gapZ / 2);
+        const y1 = Math.round((row + 1) * tileH - gapZ / 2);
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) {
+            if (x < x0 + fenceWidth || x >= x1 - fenceWidth ||
+                y < y0 + fenceWidth || y >= y1 - fenceWidth) {
+              map[y * GRID_W + x] = 1;
+            }
+          }
+        }
+      }
+    }
+    return map;
+  }
+
   function buildTriangles() {
     const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
     const raised = new Float32Array(GRID_W * GRID_H);
@@ -256,6 +285,13 @@ input[type=file]{display:none}
     }
     for (let i = 0; i < raised.length; i++) {
       raised[i] = regionMap[i] ? baseThickness + darknessMap[i] * maxHeight : 0;
+    }
+    if (document.getElementById('outerFence').checked) {
+      const fenceMap = getFenceMap();
+      const fenceHeight = baseThickness + maxHeight + 3;
+      for (let i = 0; i < raised.length; i++) {
+        if (fenceMap[i]) raised[i] = fenceHeight;
+      }
     }
 
     const positions = [];
@@ -447,6 +483,7 @@ input[type=file]{display:none}
       baseThicknessMm: Number(document.getElementById('baseThickness').value),
       brushSize: Number(document.getElementById('brush').value),
       mirror: document.getElementById('mirror').value === 'yes',
+      outerFence: document.getElementById('outerFence').checked,
       activeTiles: activeTiles.slice(),
       drawingPng: drawCanvas.toDataURL('image/png')
     };
@@ -497,6 +534,8 @@ input[type=file]{display:none}
         document.getElementById('baseThicknessLabel').textContent = baseThickness + ' mm';
         document.getElementById('brush').value = String(project.brushSize);
         document.getElementById('mirror').value = project.mirror === true ? 'yes' : 'no';
+        document.getElementById('outerFence').checked =
+          project.outerFence !== false;
         const enabledTiles = project.activeTiles || new Array(12).fill(true);
         tileToggles.querySelectorAll('input[data-tile]').forEach((input, index) => {
           activeTiles[index] = enabledTiles[index];
@@ -552,6 +591,13 @@ input[type=file]{display:none}
     document.getElementById('baseThicknessLabel').textContent = event.target.value + ' mm';
     dirty = true;
     scheduleBuild();
+  });
+  document.getElementById('outerFence').addEventListener('change', () => {
+    dirty = true;
+    scheduleBuild();
+    setStatus(document.getElementById('outerFence').checked
+      ? '外枠・柵をつけました。'
+      : '外枠・柵を外しました。');
   });
   document.getElementById('mirror').addEventListener('change', () => {
     dirty = true;
