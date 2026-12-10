@@ -29,7 +29,8 @@ input[type=number]{width:74px;padding:6px;background:#10141d;color:#e5eaf2;borde
 input[type=file]{display:none}
 .draw-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
 #drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-#drawGrid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,#52607926 1px,transparent 1px),linear-gradient(to bottom,#52607926 1px,transparent 1px);background-size:25% 33.3333%}
+#drawGrid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#drawGrid line{stroke:#526079;stroke-opacity:.62;stroke-width:2;vector-effect:non-scaling-stroke}
 .hint{font-size:11px;line-height:1.55;color:#9da9ba;margin:7px 0}
 .status{font-size:12px;color:#a8c9ff;min-height:18px}
 .height-output{font-size:12px;color:#cfe0ff;min-width:46px}
@@ -62,12 +63,23 @@ input[type=file]{display:none}
     <h2>絵をかく・画像を読みこむ</h2>
     <div class="draw-wrap">
       <canvas id="drawing" width="640" height="480" aria-label="立体にする絵を描く場所"></canvas>
-      <div id="drawGrid"></div>
+      <svg id="drawGrid" viewBox="0 0 640 480" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="0" y1="0" x2="0" y2="480"></line>
+        <line x1="160" y1="0" x2="160" y2="480"></line>
+        <line x1="320" y1="0" x2="320" y2="480"></line>
+        <line x1="480" y1="0" x2="480" y2="480"></line>
+        <line x1="640" y1="0" x2="640" y2="480"></line>
+        <line x1="0" y1="0" x2="640" y2="0"></line>
+        <line x1="0" y1="160" x2="640" y2="160"></line>
+        <line x1="0" y1="320" x2="640" y2="320"></line>
+        <line x1="0" y1="480" x2="640" y2="480"></line>
+      </svg>
     </div>
     <div class="controls">
-      <label for="height">黒い部分の高さ</label>
+      <label for="height">題材の高さ（黒い部分）</label>
       <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
       <span class="height-output" id="heightLabel">0.5 cm</span>
+      <label><input id="mirror" type="checkbox" checked> 左右反転して出力</label>
     </div>
     <div class="controls">
       <button id="pen" class="active" type="button">えをかく</button>
@@ -85,7 +97,7 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は土台12個の位置です。マウスまたはタッチで黒くぬった部分が、選んだ高さだけ上がります。白黒画像はたて横の比率を保って読みこみ、黒いほど高く、白い部分は土台の高さのままです。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は土台12個の位置です。マウスまたはタッチで黒くぬった部分が、選んだ高さだけ上がります。「左右反転して出力」を使うと、STLと3Dプレビューが書いた絵の左右反対になります。12個の土台は出力時にも少し離れて並びます。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
@@ -158,8 +170,8 @@ input[type=file]{display:none}
     const map = new Float32Array(GRID_W * GRID_H);
     const tileW = GRID_W / 4;
     const tileH = GRID_H / 3;
-    const gapX = Math.max(1, Math.round(tileW * 0.09));
-    const gapZ = Math.max(1, Math.round(tileH * 0.09));
+    const gapX = Math.max(2, Math.round(tileW * 0.14));
+    const gapZ = Math.max(2, Math.round(tileH * 0.14));
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 4; col++) {
         const x0 = Math.round(col * tileW + gapX / 2);
@@ -179,11 +191,13 @@ input[type=file]{display:none}
     const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
     const raised = new Float32Array(GRID_W * GRID_H);
     const maxHeight = Number(document.getElementById('height').value) * 10;
+    const mirror = document.getElementById('mirror').checked;
     for (let y = 0; y < GRID_H; y++) {
       for (let x = 0; x < GRID_W; x++) {
         const i = y * GRID_W + x;
         if (!map[i]) continue;
-        const sx = Math.min(drawCanvas.width - 1, Math.floor((x + 0.5) * drawCanvas.width / GRID_W));
+        const gridX = mirror ? GRID_W - 1 - x : x;
+        const sx = Math.min(drawCanvas.width - 1, Math.floor((gridX + 0.5) * drawCanvas.width / GRID_W));
         const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
         const p = (sy * drawCanvas.width + sx) * 4;
         const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
@@ -328,6 +342,7 @@ input[type=file]{display:none}
       version: 1,
       heightCm: Number(document.getElementById('height').value),
       brushSize: Number(document.getElementById('brush').value),
+      mirror: document.getElementById('mirror').checked,
       drawingPng: drawCanvas.toDataURL('image/png')
     };
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -368,6 +383,7 @@ input[type=file]{display:none}
         document.getElementById('height').value = String(project.heightCm);
         document.getElementById('heightLabel').textContent = project.heightCm.toFixed(1) + ' cm';
         document.getElementById('brush').value = String(project.brushSize);
+        document.getElementById('mirror').checked = project.mirror !== false;
         dirty = true;
         scheduleBuild();
         setStatus('JSONを読みこみました。絵と高さの設定を復元しました。');
@@ -410,6 +426,10 @@ input[type=file]{display:none}
   document.getElementById('clear').addEventListener('click', setWhiteCanvas);
   document.getElementById('height').addEventListener('input', event => {
     document.getElementById('heightLabel').textContent = event.target.value + ' cm';
+    dirty = true;
+    scheduleBuild();
+  });
+  document.getElementById('mirror').addEventListener('change', () => {
     dirty = true;
     scheduleBuild();
   });
