@@ -31,6 +31,8 @@ input[type=file]{display:none}
 #drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 #drawGrid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background-image:linear-gradient(to right,#52607926 1px,transparent 1px),linear-gradient(to bottom,#52607926 1px,transparent 1px);background-size:25% 100%,100% 33.3333%}
 #drawGrid::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;background:#52607940;transform:translateX(-.5px)}
+.tile-toggle-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0;max-width:320px}
+.tile-toggle{display:flex;align-items:center;justify-content:center;gap:5px;padding:5px;border:1px solid #3a465c;border-radius:5px;background:#10141d}
 .hint{font-size:11px;line-height:1.55;color:#9da9ba;margin:7px 0}
 .status{font-size:12px;color:#a8c9ff;min-height:18px}
 .height-output{font-size:12px;color:#cfe0ff;min-width:46px}
@@ -65,6 +67,20 @@ input[type=file]{display:none}
       <canvas id="drawing" width="640" height="640" aria-label="立体にする絵を描く場所"></canvas>
       <div id="drawGrid"></div>
     </div>
+    <div class="tile-toggle-grid" id="tileToggles" aria-label="出力する台座">
+      <label class="tile-toggle"><input type="checkbox" data-tile="0" checked>1</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="1" checked>2</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="2" checked>3</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="3" checked>4</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="4" checked>5</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="5" checked>6</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="6" checked>7</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="7" checked>8</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="8" checked>9</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="9" checked>10</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="10" checked>11</label>
+      <label class="tile-toggle"><input type="checkbox" data-tile="11" checked>12</label>
+    </div>
     <div class="controls">
       <label for="height">題材の高さ（黒い部分）</label>
       <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
@@ -87,7 +103,7 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmのスタンプ台の上に、12個がすきまをあけて並びます。マウスまたはタッチで黒くぬった部分が、選んだ高さだけ上がります。「左右反転して出力」を使うと、STLと3Dプレビューが書いた絵の左右反対になります。白黒画像はたて横の比率を保って読みこみ、黒いほど高く、白い部分は土台の高さのままです。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで一律に出っぱります。番号のチェックを外すと、その台座は出力されません。マウスまたはタッチで黒くぬった部分がスタンプになります。「左右反転して出力」を使うと、STLと3Dプレビューが書いた絵の左右反対になります。白黒画像はたて横の比率を保って読みこみ、黒い部分が出っぱり、白い部分は土台の高さのままです。STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
@@ -102,7 +118,9 @@ input[type=file]{display:none}
   const drawCanvas = document.getElementById('drawing');
   const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
   const viewport = document.getElementById('viewport');
+  const tileToggles = document.getElementById('tileToggles');
   const status = document.getElementById('status');
+  const activeTiles = new Array(12).fill(true);
   let painting = false;
   let erase = false;
   let dirty = true;
@@ -164,6 +182,7 @@ input[type=file]{display:none}
     const gapZ = Math.max(1, Math.round(tileH * 0.12));
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 4; col++) {
+        if (!activeTiles[row * 4 + col]) continue;
         const x0 = Math.round(col * tileW + gapX / 2);
         const x1 = Math.round((col + 1) * tileW - gapX / 2);
         const y0 = Math.round(row * tileH + gapZ / 2);
@@ -191,7 +210,7 @@ input[type=file]{display:none}
           const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
           const p = (sy * drawCanvas.width + sx) * 4;
           const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
-          h = BASE_HEIGHT + darkness * maxHeight;
+          h = BASE_HEIGHT + (darkness >= 0.5 ? maxHeight : 0);
         }
         raised[i] = regionMap[i] ? h : 0;
       }
@@ -299,6 +318,10 @@ input[type=file]{display:none}
     }
     const attr = model.geometry.getAttribute('position');
     const count = attr.count / 3;
+    if (!count) {
+      setStatus('出力する台座を1個以上選んでください。');
+      return;
+    }
     const buffer = new ArrayBuffer(84 + count * 50);
     const data = new DataView(buffer);
     data.setUint32(80, count, true);
@@ -306,9 +329,9 @@ input[type=file]{display:none}
     const ab = new THREE.Vector3(), ac = new THREE.Vector3(), normal = new THREE.Vector3();
     let offset = 84;
     for (let i = 0; i < attr.count; i += 3) {
-      a.fromBufferAttribute(attr, i);
-      b.fromBufferAttribute(attr, i + 1);
-      c.fromBufferAttribute(attr, i + 2);
+      a.set(attr.getX(i), attr.getZ(i), attr.getY(i));
+      b.set(attr.getX(i + 2), attr.getZ(i + 2), attr.getY(i + 2));
+      c.set(attr.getX(i + 1), attr.getZ(i + 1), attr.getY(i + 1));
       ab.subVectors(b, a);
       ac.subVectors(c, a);
       normal.crossVectors(ab, ac).normalize();
@@ -335,6 +358,7 @@ input[type=file]{display:none}
       heightCm: Number(document.getElementById('height').value),
       brushSize: Number(document.getElementById('brush').value),
       mirror: document.getElementById('mirror').checked,
+      activeTiles: activeTiles.slice(),
       drawingPng: drawCanvas.toDataURL('image/png')
     };
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -361,7 +385,10 @@ input[type=file]{display:none}
           typeof project.drawingPng !== 'string' || !project.drawingPng.startsWith('data:image/png;base64,') ||
           !Number.isFinite(project.heightCm) || project.heightCm < 0.1 || project.heightCm > 3 ||
           Math.round(project.heightCm * 10) !== project.heightCm * 10 ||
-          !Number.isInteger(project.brushSize) || project.brushSize < 4 || project.brushSize > 72) {
+          !Number.isInteger(project.brushSize) || project.brushSize < 4 || project.brushSize > 72 ||
+          (project.activeTiles !== undefined &&
+            (!Array.isArray(project.activeTiles) || project.activeTiles.length !== 12 ||
+              project.activeTiles.some(enabled => typeof enabled !== 'boolean')))) {
         setStatus('このJSONファイルは読みこめません。保存したプロジェクトJSONを選んでください。');
         return;
       }
@@ -376,6 +403,12 @@ input[type=file]{display:none}
         document.getElementById('heightLabel').textContent = project.heightCm.toFixed(1) + ' cm';
         document.getElementById('brush').value = String(project.brushSize);
         document.getElementById('mirror').checked = project.mirror !== false;
+        const enabledTiles = project.activeTiles || new Array(12).fill(true);
+        tileToggles.querySelectorAll('input[data-tile]').forEach((input, index) => {
+          activeTiles[index] = enabledTiles[index];
+          input.checked = enabledTiles[index];
+        });
+        regionMap = getRegionMap();
         dirty = true;
         scheduleBuild();
         setStatus('JSONを読みこみました。絵と高さの設定を復元しました。');
@@ -422,6 +455,13 @@ input[type=file]{display:none}
     scheduleBuild();
   });
   document.getElementById('mirror').addEventListener('change', () => {
+    dirty = true;
+    scheduleBuild();
+  });
+  tileToggles.addEventListener('change', event => {
+    if (!(event.target instanceof HTMLInputElement) || event.target.dataset.tile === undefined) return;
+    activeTiles[Number(event.target.dataset.tile)] = event.target.checked;
+    regionMap = getRegionMap();
     dirty = true;
     scheduleBuild();
   });
