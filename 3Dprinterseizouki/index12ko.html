@@ -26,6 +26,7 @@ button.active{background:#365fae;border-color:#6f99ed}
 label{font-size:12px;color:#b9c3d3}
 input[type=range]{width:120px;vertical-align:middle}
 input[type=number]{width:74px;padding:6px;background:#10141d;color:#e5eaf2;border:1px solid #3a465c;border-radius:5px}
+select{font:inherit;font-size:13px;padding:6px 8px;background:#10141d;color:#e5eaf2;border:1px solid #3a465c;border-radius:5px}
 input[type=file]{display:none}
 .draw-wrap{position:relative;width:100%;aspect-ratio:1/1;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
 #drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
@@ -85,7 +86,16 @@ input[type=file]{display:none}
       <label for="height">題材の高さ（黒い部分）</label>
       <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
       <span class="height-output" id="heightLabel">0.5 cm</span>
-      <label><input id="mirror" type="checkbox" checked> 左右反転して出力</label>
+      <label for="mirror">左右</label>
+      <select id="mirror" aria-label="左右反転の設定">
+        <option value="yes" selected>反転する</option>
+        <option value="no">反転しない</option>
+      </select>
+      <label for="smoothMode">表面</label>
+      <select id="smoothMode" aria-label="表面モード">
+        <option value="hard">カクカク</option>
+        <option value="smooth" selected>なめらか</option>
+      </select>
     </div>
     <div class="controls">
       <button id="pen" class="active" type="button">えをかく</button>
@@ -103,7 +113,7 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで一律に出っぱります。番号のチェックを外すと、その台座は出力されません。マウスまたはタッチで黒くぬった部分がスタンプになります。「左右反転して出力」を使うと、STLと3Dプレビューが書いた絵の左右反対になります。白黒画像はたて横の比率を保って読みこみ、黒い部分が出っぱり、白い部分は土台の高さのままです。STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。番号のチェックを外すと、その台座は出力されません。左右で反転する・しないを選べます。「なめらか」は絵の濃淡をぼかして高さをなめらかにし、「カクカク」は黒か白で一律に出します。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
@@ -199,21 +209,51 @@ input[type=file]{display:none}
     const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
     const raised = new Float32Array(GRID_W * GRID_H);
     const maxHeight = Number(document.getElementById('height').value) * 10;
-    const mirror = document.getElementById('mirror').checked;
+    const mirror = document.getElementById('mirror').value === 'yes';
+    const smooth = document.getElementById('smoothMode').value === 'smooth';
+    const darknessMap = new Float32Array(GRID_W * GRID_H);
     for (let y = 0; y < GRID_H; y++) {
       for (let x = 0; x < GRID_W; x++) {
         const i = y * GRID_W + x;
-        let h = BASE_HEIGHT;
         if (regionMap[i]) {
           const gridX = mirror ? GRID_W - 1 - x : x;
           const sx = Math.min(drawCanvas.width - 1, Math.floor((gridX + 0.5) * drawCanvas.width / GRID_W));
           const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
           const p = (sy * drawCanvas.width + sx) * 4;
           const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
-          h = BASE_HEIGHT + (darkness >= 0.5 ? maxHeight : 0);
+          darknessMap[i] = smooth ? darkness : (darkness >= 0.5 ? 1 : 0);
         }
-        raised[i] = regionMap[i] ? h : 0;
       }
+    }
+    if (smooth) {
+      const blurred = new Float32Array(darknessMap.length);
+      for (let y = 0; y < GRID_H; y++) {
+        for (let x = 0; x < GRID_W; x++) {
+          const i = y * GRID_W + x;
+          if (!regionMap[i]) continue;
+          let sum = 0;
+          let weight = 0;
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              const sx = x + ox;
+              const sy = y + oy;
+              if (sx < 0 || sx >= GRID_W || sy < 0 || sy >= GRID_H) continue;
+              const ni = sy * GRID_W + sx;
+              if (!regionMap[ni]) continue;
+              const w = ox === 0 && oy === 0 ? 4 : (ox === 0 || oy === 0 ? 2 : 1);
+              sum += darknessMap[ni] * w;
+              weight += w;
+            }
+          }
+          blurred[i] = weight ? sum / weight : 0;
+        }
+      }
+      for (let i = 0; i < darknessMap.length; i++) {
+        darknessMap[i] = blurred[i];
+      }
+    }
+    for (let i = 0; i < raised.length; i++) {
+      raised[i] = regionMap[i] ? BASE_HEIGHT + darknessMap[i] * maxHeight : 0;
     }
 
     const positions = [];
@@ -357,7 +397,8 @@ input[type=file]{display:none}
       version: 1,
       heightCm: Number(document.getElementById('height').value),
       brushSize: Number(document.getElementById('brush').value),
-      mirror: document.getElementById('mirror').checked,
+      mirror: document.getElementById('mirror').value === 'yes',
+      smoothMode: document.getElementById('smoothMode').value,
       activeTiles: activeTiles.slice(),
       drawingPng: drawCanvas.toDataURL('image/png')
     };
@@ -402,7 +443,9 @@ input[type=file]{display:none}
         document.getElementById('height').value = String(project.heightCm);
         document.getElementById('heightLabel').textContent = project.heightCm.toFixed(1) + ' cm';
         document.getElementById('brush').value = String(project.brushSize);
-        document.getElementById('mirror').checked = project.mirror !== false;
+        document.getElementById('mirror').value = project.mirror === false ? 'no' : 'yes';
+        document.getElementById('smoothMode').value =
+          project.smoothMode === 'hard' ? 'hard' : 'smooth';
         const enabledTiles = project.activeTiles || new Array(12).fill(true);
         tileToggles.querySelectorAll('input[data-tile]').forEach((input, index) => {
           activeTiles[index] = enabledTiles[index];
@@ -455,6 +498,10 @@ input[type=file]{display:none}
     scheduleBuild();
   });
   document.getElementById('mirror').addEventListener('change', () => {
+    dirty = true;
+    scheduleBuild();
+  });
+  document.getElementById('smoothMode').addEventListener('change', () => {
     dirty = true;
     scheduleBuild();
   });
