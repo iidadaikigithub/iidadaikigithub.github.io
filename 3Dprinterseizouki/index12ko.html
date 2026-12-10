@@ -86,6 +86,11 @@ input[type=file]{display:none}
       <label for="height">題材の高さ（黒い部分）</label>
       <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
       <span class="height-output" id="heightLabel">0.5 cm</span>
+      <label for="baseThickness">土台の厚み</label>
+      <input id="baseThickness" type="range" min="1" max="10" step="1" value="3">
+      <span class="height-output" id="baseThicknessLabel">3 mm</span>
+    </div>
+    <div class="controls">
       <label for="mirror">左右</label>
       <select id="mirror" aria-label="左右反転の設定">
         <option value="no" selected>左右を反転しない</option>
@@ -113,7 +118,7 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。番号のチェックを外すと、その台座は出力されません。左右で反転する・しないを選べます。「フィレット」は絵の濃淡をぼかして高さをなめらかにし、「カドトリ」は黒か白で一律に出します。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は12個のスタンプの位置です。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。土台の厚みは1〜10mmで、12個すべてに適用されます。番号のチェックを外すと、その台座は出力されません。左右で反転する・しないを選べます。「フィレット」は絵の濃淡をぼかして高さをなめらかにし、「カドトリ」は黒か白で一律に出します。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
@@ -122,7 +127,7 @@ input[type=file]{display:none}
   'use strict';
   const WIDTH = 200;
   const DEPTH = 200;
-  const BASE_HEIGHT = 3;
+  const DEFAULT_BASE_THICKNESS = 3;
   const GRID_W = 96;
   const GRID_H = 96;
   const drawCanvas = document.getElementById('drawing');
@@ -208,6 +213,7 @@ input[type=file]{display:none}
   function buildTriangles() {
     const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
     const raised = new Float32Array(GRID_W * GRID_H);
+    const baseThickness = Number(document.getElementById('baseThickness').value);
     const maxHeight = Number(document.getElementById('height').value) * 10;
     const mirror = document.getElementById('mirror').value === 'yes';
     const smooth = document.getElementById('smoothMode').value === 'smooth';
@@ -255,7 +261,7 @@ input[type=file]{display:none}
       darknessMap.set(source);
     }
     for (let i = 0; i < raised.length; i++) {
-      raised[i] = regionMap[i] ? BASE_HEIGHT + darknessMap[i] * maxHeight : 0;
+      raised[i] = regionMap[i] ? baseThickness + darknessMap[i] * maxHeight : 0;
     }
 
     const positions = [];
@@ -444,6 +450,7 @@ input[type=file]{display:none}
       format: 'oekaki-3d-project',
       version: 1,
       heightCm: Number(document.getElementById('height').value),
+      baseThicknessMm: Number(document.getElementById('baseThickness').value),
       brushSize: Number(document.getElementById('brush').value),
       mirror: document.getElementById('mirror').value === 'yes',
       smoothMode: document.getElementById('smoothMode').value,
@@ -474,6 +481,8 @@ input[type=file]{display:none}
           typeof project.drawingPng !== 'string' || !project.drawingPng.startsWith('data:image/png;base64,') ||
           !Number.isFinite(project.heightCm) || project.heightCm < 0.1 || project.heightCm > 3 ||
           Math.round(project.heightCm * 10) !== project.heightCm * 10 ||
+          (project.baseThicknessMm !== undefined &&
+            (!Number.isInteger(project.baseThicknessMm) || project.baseThicknessMm < 1 || project.baseThicknessMm > 10)) ||
           !Number.isInteger(project.brushSize) || project.brushSize < 4 || project.brushSize > 72 ||
           (project.activeTiles !== undefined &&
             (!Array.isArray(project.activeTiles) || project.activeTiles.length !== 12 ||
@@ -490,6 +499,9 @@ input[type=file]{display:none}
         drawCtx.drawImage(image, (drawCanvas.width - width) / 2, (drawCanvas.height - height) / 2, width, height);
         document.getElementById('height').value = String(project.heightCm);
         document.getElementById('heightLabel').textContent = project.heightCm.toFixed(1) + ' cm';
+        const baseThickness = project.baseThicknessMm ?? DEFAULT_BASE_THICKNESS;
+        document.getElementById('baseThickness').value = String(baseThickness);
+        document.getElementById('baseThicknessLabel').textContent = baseThickness + ' mm';
         document.getElementById('brush').value = String(project.brushSize);
         document.getElementById('mirror').value = project.mirror === true ? 'yes' : 'no';
         document.getElementById('smoothMode').value =
@@ -542,6 +554,11 @@ input[type=file]{display:none}
   document.getElementById('clear').addEventListener('click', setWhiteCanvas);
   document.getElementById('height').addEventListener('input', event => {
     document.getElementById('heightLabel').textContent = event.target.value + ' cm';
+    dirty = true;
+    scheduleBuild();
+  });
+  document.getElementById('baseThickness').addEventListener('input', event => {
+    document.getElementById('baseThicknessLabel').textContent = event.target.value + ' mm';
     dirty = true;
     scheduleBuild();
   });
