@@ -30,7 +30,7 @@ select{font:inherit;font-size:13px;padding:6px 8px;background:#10141d;color:#e5e
 input[type=file]{display:none}
 .draw-wrap{position:relative;width:100%;aspect-ratio:1/1;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
 #drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-#drawGrid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background-image:linear-gradient(to right,#52607922 1px,transparent 1px),linear-gradient(to bottom,#52607922 1px,transparent 1px),linear-gradient(to right,#52607955 2px,transparent 2px),linear-gradient(to bottom,#52607955 2px,transparent 2px);background-size:1.25% 100%,100% 1.25%,25% 100%,100% 33.3333%}
+#drawGrid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background-image:linear-gradient(to right,#52607922 1px,transparent 1px),linear-gradient(to bottom,#52607922 1px,transparent 1px),linear-gradient(to right,#52607955 2px,transparent 2px),linear-gradient(to bottom,#52607955 2px,transparent 2px);background-size:.625% 100%,100% .625%,25% 100%,100% 33.3333%}
 .tile-toggle-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0;max-width:320px}
 .tile-toggle{display:flex;align-items:center;justify-content:center;gap:5px;padding:5px;border:1px solid #3a465c;border-radius:5px;background:#10141d}
 .hint{font-size:11px;line-height:1.55;color:#9da9ba;margin:7px 0}
@@ -82,7 +82,7 @@ input[type=file]{display:none}
       <label class="tile-toggle"><input type="checkbox" data-tile="11" checked>12</label>
     </div>
     <div class="controls">
-      <label for="height">題材の高さ（黒い部分）</label>
+      <label for="height">題材の高さ（黒い部分は一律）</label>
       <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
       <span class="height-output" id="heightLabel">0.5 cm</span>
       <label for="baseThickness">土台の厚み</label>
@@ -113,7 +113,7 @@ input[type=file]{display:none}
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は細かいグリッドと、12個のスタンプ位置（4×3）を示します。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。土台の厚みは1〜10mmで、12個すべてに適用されます。番号のチェックを外すと、その台座は出力されません。「外枠・柵をつける」をオンにすると、台座ごとの外周に一周の柵をつけます。左右で反転する・しないを選べます。表面はカドトリで黒か白の一律の高さにします。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">マス目は細かいグリッドと、12個のスタンプ位置（4×3）を示します。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。塗った部分に高低差はつかず、すべて同じ高さです。グリッドは約0.7mm間隔で、曲線の輪郭をより細かく表現します。土台の厚みは1〜10mmで、12個すべてに適用されます。番号のチェックを外すと、その台座は出力されません。「外枠・柵をつける」をオンにすると、台座ごとの外周に一周の柵をつけます。左右で反転する・しないを選べます。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
@@ -123,8 +123,8 @@ input[type=file]{display:none}
   const WIDTH = 200;
   const DEPTH = 200;
   const DEFAULT_BASE_THICKNESS = 3;
-  const GRID_W = 96;
-  const GRID_H = 96;
+  const GRID_W = 288;
+  const GRID_H = 288;
   const drawCanvas = document.getElementById('drawing');
   const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
   const viewport = document.getElementById('viewport');
