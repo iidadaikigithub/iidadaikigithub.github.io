@@ -7,14 +7,16 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;font-family:"Meiryo","Yu Gothic","Noto Sans JP",sans-serif;background:#10131a;color:#e5eaf2}
-body{display:flex;flex-direction:column;min-height:100vh}
+body{display:flex;flex-direction:column;height:100vh;min-height:0;overflow:hidden}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:#1b212e;border-bottom:1px solid #30394b}
 h1{font-size:17px;margin:0;color:#d9e6ff}
 .top-link{color:#a9c5ff;font-size:13px;margin-left:auto}
-main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:12px;padding:12px;flex:1;min-height:0}
-.card{background:#171c27;border:1px solid #2a3345;border-radius:10px;padding:12px;min-width:0}
+main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);grid-template-rows:minmax(0,1fr);gap:12px;padding:12px;flex:1;min-height:0;overflow:hidden}
+.card{background:#171c27;border:1px solid #2a3345;border-radius:10px;padding:12px;min-width:0;min-height:0}
+.card:first-child{display:flex;flex-direction:column}
+.card:last-child{overflow-y:auto;overscroll-behavior:contain}
 .card h2{font-size:14px;margin:0 0 8px;color:#cfe0ff}
-#viewport{position:relative;min-height:480px;height:calc(100vh - 120px);max-height:900px;overflow:hidden;border-radius:7px;background:#10131a}
+#viewport{position:relative;flex:1;min-height:0;max-height:900px;overflow:hidden;border-radius:7px;background:#10131a}
 #viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .view-note{position:absolute;left:10px;bottom:8px;color:#b8c2d2;background:#10131acc;padding:5px 8px;border-radius:5px;font-size:11px;pointer-events:none}
 .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
@@ -38,8 +40,8 @@ input[type=file]{display:none}
 .height-output{font-size:12px;color:#cfe0ff;min-width:46px}
 .separator{width:1px;height:28px;background:#30394b}
 @media(max-width:850px){
-  main{grid-template-columns:1fr}
-  #viewport{height:52vh;min-height:330px}
+  main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+  #viewport{height:100%;max-height:none}
 }
 @media(max-width:480px){
   header{padding:9px 10px}
