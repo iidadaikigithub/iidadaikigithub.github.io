@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>白黒化</title>
+<style>
+  :root{
+    --bg:#f1f2f4; --card:#fff; --ink:#101114; --muted:#7a7f89;
+    --line:#e3e5e9; --hover:#f3f4f6; --ok:#16a34a; --warn:#c2760a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"Yu Gothic UI","Meiryo UI","Hiragino Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1100px;margin:0 auto;padding:22px 20px 40px}
+
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  h1{font-size:26px;margin:0;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
+  .badge{
+    font-size:11px;font-weight:600;color:#fff;background:var(--ink);
+    padding:3px 9px;border-radius:999px;letter-spacing:.04em;
+  }
+  .sub{color:var(--muted);font-size:12.5px;margin:6px 0 0}
+  .privacy{color:var(--muted);font-size:11px;border:1px solid var(--line);background:#fff;
+    padding:6px 10px;border-radius:999px;white-space:nowrap}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px}
+  .controls{padding:16px 18px 14px;margin-top:16px}
+
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .lbl{font-size:13px;font-weight:700}
+  .val{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+  .kbd-hint{font-size:11px;color:var(--muted)}
+
+  .th{
+    -webkit-appearance:none;appearance:none;
+    width:100%;height:10px;border-radius:999px;margin:14px 0 8px;
+    background:linear-gradient(90deg,#000 0%,#fff 100%);
+    border:1px solid #cfd3da;outline:none;cursor:pointer;
+  }
+  .th:focus-visible{box-shadow:0 0 0 3px rgba(16,17,20,.15)}
+  .th::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:22px;height:22px;border-radius:50%;
+    background:#fff;border:2px solid var(--ink);cursor:grab;
+    box-shadow:0 1px 5px rgba(0,0,0,.28);
+  }
+  .th::-webkit-slider-thumb:active{cursor:grabbing}
+  .th::-moz-range-track{
+    height:10px;border-radius:999px;border:1px solid #cfd3da;
+    background:linear-gradient(90deg,#000,#fff);
+  }
+  .th::-moz-range-thumb{
+    width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid var(--ink);
+    box-shadow:0 1px 5px rgba(0,0,0,.28);
+  }
+  .scale{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}
+  .scale .mid{flex:1;text-align:center}
+
+  .opts{display:flex;justify-content:space-between;align-items:center;gap:12px;
+    margin-top:10px;flex-wrap:wrap}
+  .check{display:flex;align-items:center;gap:8px;font-size:12px;color:#33363c;cursor:pointer;user-select:none}
+  .check input{accent-color:var(--ink);width:15px;height:15px;cursor:pointer}
+
+  .btn{
+    font:inherit;font-size:12px;line-height:1;padding:9px 13px;border-radius:10px;
+    border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;
+    transition:background .12s,border-color .12s,opacity .12s;
+    display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  }
+  .btn:hover{background:var(--hover)}
+  .btn:disabled{opacity:.42;cursor:default}
+  .btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+  .btn.primary:hover:not(:disabled){background:#2c2e33}
+  .btn.small{padding:6px 9px;font-size:11px;border-radius:8px}
+
+  .drop{
+    margin-top:14px;border:2px dashed #cfd3da;border-radius:16px;background:#fff;
+    padding:26px 18px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;
+  }
+  .drop:hover{border-color:#aeb3bc}
+  .drop.hot{border-color:var(--ink);background:#f8f9fa}
+  .drop .big{font-size:14px;font-weight:700}
+  .drop .small{font-size:11.5px;color:var(--muted);margin-top:6px}
+  .drop .formats{font-size:10.5px;color:#a2a7b0;margin-top:8px}
+  body.has-items .drop{padding:14px 18px}
+  body.has-items .drop .big{font-size:13px}
+  body.has-items .drop .formats{display:none}
+  body.has-items .drop .small{margin-top:3px}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));
+    gap:14px;margin-top:16px}
+  .item{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    display:flex;flex-direction:column;min-width:0}
+  .thumb{position:relative;background:#fafbfc;
+    display:flex;align-items:center;justify-content:center;
+    padding:10px;border-bottom:1px solid var(--line);min-height:120px}
+  .thumb canvas{display:block;max-width:100%;max-height:230px;cursor:pointer;
+    box-shadow:0 0 0 1px rgba(16,17,20,.08)}
+  .thumb .del{
+    position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;
+    border:1px solid var(--line);background:rgba(255,255,255,.94);color:#555;
+    font-size:13px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;
+    padding:0;
+  }
+  .thumb .del:hover{background:#fff;color:#000}
+  .meta{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .name{font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .actions{display:flex;gap:6px;margin-top:4px}
+  .actions .btn{flex:1;justify-content:center}
+
+  .bar{
+    position:sticky;bottom:0;margin-top:18px;padding:11px 14px;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+    background:rgba(241,242,244,.92);backdrop-filter:blur(8px);
+    border:1px solid var(--line);border-radius:14px;
+  }
+  .status{font-size:11.5px;color:var(--muted)}
+  .status.alert{color:#b91c1c}
+  .bar-actions{display:flex;align-items:center;gap:10px}
+  .count{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+  .progress{height:3px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:10px;display:none}
+  .progress.on{display:block}
+  .progress i{display:block;height:100%;width:0;background:var(--ink);transition:width .15s}
+
+  @media (max-width:640px){
+    h1{font-size:22px}
+    .privacy{display:none}
+    .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+    .bar{position:static}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>白黒化 <span class="badge">HTML版</span></h1>
+      <p class="sub">画像をドロップすると、白と黒の2色だけに変換します。グレーは残りません。</p>
+    </div>
+    <div class="privacy">画像はインターネットに送信されません</div>
+  </header>
+
+  <section class="card controls">
+    <div class="row">
+      <span class="lbl">しきい値</span>
+      <span class="kbd-hint">バーをクリックして ← → キーで1ずつ</span>
+      <span class="val" id="thVal">128</span>
+    </div>
+    <input type="range" class="th" id="th" min="0" max="255" step="1" value="128" aria-label="しきい値">
+    <div class="scale">
+      <span>黒</span>
+      <span class="mid">この明るさより暗い部分が黒、明るい部分が白になります</span>
+      <span>白</span>
+    </div>
+    <div class="opts">
+      <label class="check">
+        <input type="checkbox" id="dither">
+        ディザ（網点）を使う — グラデーションを黒白の点で表現
+      </label>
+      <button class="btn" id="clearBtn" disabled>すべて削除</button>
+    </div>
+  </section>
+
+  <div class="drop" id="drop" role="button" tabindex="0">
+    <div class="big">ここに画像をドラッグ＆ドロップ</div>
+    <div class="small">クリックして選ぶこともできます（複数OK・フォルダもOK）</div>
+    <div class="formats">PNG / JPEG / WebP / GIF / BMP　※ ブラウザで開ける画像のみ</div>
+  </div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+
+  <section class="grid" id="grid"></section>
+
+  <div class="bar">
+    <div class="status" id="status">画像を追加してください</div>
+    <div class="bar-actions">
+      <span class="count" id="count"></span>
+      <button class="btn primary" id="zipBtn" disabled>すべてPNGで保存（ZIP）</button>
+    </div>
+  </div>
+  <div class="progress" id="progress"><i id="progressBar"></i></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------------- 状態 ---------------- */
+  const state = {
+    threshold: 128,
+    dither: false,
+    items: [],
+    busy: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const slider = $("th");
+  const valEl = $("thVal");
+  const ditherEl = $("dither");
+  const drop = $("drop");
+  const fileInput = $("file");
+  const grid = $("grid");
+  const statusEl = $("status");
+  const countEl = $("count");
+  const zipBtn = $("zipBtn");
+  const clearBtn = $("clearBtn");
+  const progress = $("progress");
+  const progressBar = $("progressBar");
+
+  /* ---------------- 設定の保存 ---------------- */
+  const SETTINGS_KEY = "shirokuroka-html";
+
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      if (Number.isFinite(s.threshold)) state.threshold = Math.max(0, Math.min(255, s.threshold | 0));
+      state.dither = !!s.dither;
+    } catch (e) { /* 無視 */ }
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        threshold: state.threshold, dither: state.dither
+      }));
+    } catch (e) { /* 無視 */ }
+  }
+
+  /* ---------------- 画像処理 ---------------- */
+  function processData(src, threshold, dither) {
+    const out = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height);
+    const d = out.data;
+
+    if (dither) {
+      ditherFS(d, src.width, src.height, threshold);
+      return out;
+    }
+
+    const lut = new Uint8Array(256);
+    for (let v = 0; v < 256; v++) lut[v] = v >= threshold ? 255 : 0;
+
+    for (let i = 0; i < d.length; i += 4) {
+      const v = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+      const o = lut[v];
+      d[i] = o; d[i + 1] = o; d[i + 2] = o; d[i + 3] = 255;
+    }
+    return out;
+  }
+
+  function ditherFS(d, w, h, threshold) {
+    const gray = new Float32Array(w * h);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      gray[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        const old = gray[p];
+        const nv = old >= threshold ? 255 : 0;
+        const err = old - nv;
+        gray[p] = nv;
+        if (x + 1 < w) gray[p + 1] += err * 7 / 16;
+        if (y + 1 < h) {
+          if (x > 0) gray[p + w - 1] += err * 3 / 16;
+          gray[p + w] += err * 5 / 16;
+          if (x + 1 < w) gray[p + w + 1] += err * 1 / 16;
+        }
+      }
+    }
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const v = gray[p] >= 128 ? 255 : 0;
+      d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+    }
+  }
+
+  /* ---------------- 画像の追加 ---------------- */
+  const IMAGE_RE = /\.(png|jpe?g|jfif|bmp|gif|webp|avif)$/i;
+
+  function isImageFile(f) {
+    return (f.type && f.type.startsWith("image/")) || IMAGE_RE.test(f.name);
+  }
+
+  const DECODE_TIMEOUT = 15000;
+  const SCAN_TIMEOUT = 30000;
+  const MAX_SCAN_IMAGES = 500;
+
+  function withTimeout(promise, ms, message) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(message)), ms);
+      promise.then(
+        (value) => { clearTimeout(timer); resolve(value); },
+        (error) => { clearTimeout(timer); reject(error); }
+      );
+    });
+  }
+
+  async function decode(file) {
+    if (!file || !file.size) throw new Error("空のファイルです");
+    try {
+      return await withTimeout(
+        createImageBitmap(file, { imageOrientation: "from-image" }),
+        DECODE_TIMEOUT, "読み込みがタイムアウトしました"
+      );
+    } catch (e) {
+      console.warn("decode retry:", file.name, e);
+    }
+    try {
+      return await withTimeout(
+        createImageBitmap(file), DECODE_TIMEOUT, "読み込みがタイムアウトしました"
+      );
+    } catch (e) {
+      console.warn("decode fallback:", file.name, e);
+    }
+    // 最後の手段：img 要素で読み込む
+    return await decodeViaImage(file);
+  }
+
+  async function decodeViaImage(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.decoding = "async";
+      const loaded = new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("この形式はブラウザで開けません"));
+        img.src = url;
+      });
+      await withTimeout(loaded, DECODE_TIMEOUT, "読み込みがタイムアウトしました");
+      return img;
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+  }
+
+  const MAX_THUMB = 520;
+
+  function makeItem(name, source) {
+    const sw = source.naturalWidth || source.width || 1;
+    const sh = source.naturalHeight || source.height || 1;
+    const scale = Math.min(1, MAX_THUMB / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+    const origData = ctx.getImageData(0, 0, w, h);
+
+    const item = {
+      name: name,
+      bmp: source,
+      srcW: sw,
+      srcH: sh,
+      canvas: canvas,
+      origData: origData,
+      showOriginal: false,
+      el: null,
+      statEl: null,
+    };
+    item.el = buildCard(item);
+    return item;
+  }
+
+  function buildCard(item) {
+    const el = document.createElement("article");
+    el.className = "item";
+
+    const thumb = document.createElement("div");
+    thumb.className = "thumb";
+
+    const del = document.createElement("button");
+    del.className = "del";
+    del.type = "button";
+    del.title = "この画像を削除";
+    del.textContent = "×";
+    del.addEventListener("click", () => removeItem(item));
+
+    item.canvas.title = "クリックで元画像と白黒を切り替え";
+    item.canvas.addEventListener("click", () => {
+      item.showOriginal = !item.showOriginal;
+      renderItem(item);
+    });
+
+    thumb.appendChild(item.canvas);
+    thumb.appendChild(del);
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = item.name;
+    name.title = item.name;
+
+    const stat = document.createElement("div");
+    stat.className = "stat";
+    item.statEl = stat;
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const toggle = document.createElement("button");
+    toggle.className = "btn small";
+    toggle.type = "button";
+    toggle.textContent = "元画像";
+    item.toggleEl = toggle;
+    toggle.addEventListener("click", () => {
+      item.showOriginal = !item.showOriginal;
+      renderItem(item);
+    });
+
+    const save = document.createElement("button");
+    save.className = "btn small primary";
+    save.type = "button";
+    save.textContent = "PNGで保存";
+    save.addEventListener("click", () => saveOne(item, save));
+
+    actions.appendChild(toggle);
+    actions.appendChild(save);
+
+    meta.appendChild(name);
+    meta.appendChild(stat);
+    meta.appendChild(actions);
+
+    el.appendChild(thumb);
+    el.appendChild(meta);
+    return el;
+  }
+
+  function renderItem(item) {
+    const ctx = item.canvas.getContext("2d", { willReadFrequently: true });
+    if (item.toggleEl) item.toggleEl.textContent = item.showOriginal ? "白黒を見る" : "元画像";
+    if (item.showOriginal) {
+      ctx.putImageData(item.origData, 0, 0);
+      item.statEl.textContent = item.srcW + " × " + item.srcH + " px";
+      return;
+    }
+    const out = processData(item.origData, state.threshold, state.dither);
+    ctx.putImageData(out, 0, 0);
+
+    let black = 0;
+    const d = out.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] === 0) black++;
+    }
+    const total = out.width * out.height;
+    const pct = total ? Math.round(black / total * 100) : 0;
+    item.statEl.textContent = "黒 " + pct + "% / 白 " + (100 - pct) + "%";
+  }
+
+  function renderAll() {
+    for (const item of state.items) renderItem(item);
+    updateCounts();
+  }
+
+  function updateCounts() {
+    const n = state.items.length;
+    countEl.textContent = n ? n + "枚" : "";
+    document.body.classList.toggle("has-items", n > 0);
+    zipBtn.disabled = n === 0 || state.busy;
+    clearBtn.disabled = n === 0 || state.busy;
+    if (!state.busy) {
+      setStatus(n ? n + "枚を白黒に変換しました ・ 保存先はダウンロードフォルダ"
+                  : "画像を追加してください");
+    }
+  }
+
+  function setStatus(text, alert) {
+    statusEl.textContent = text;
+    statusEl.classList.toggle("alert", !!alert);
+  }
+
+  async function addFiles(files) {
+    const list = Array.from(files).filter(isImageFile);
+    if (!list.length) {
+      setStatus("画像ファイルが見つかりませんでした", true);
+      return;
+    }
+
+    state.busy = true;
+    updateCounts();
+
+    let added = 0;
+    const failed = [];
+    let message = null;
+    let isError = false;
+
+    try {
+      for (let i = 0; i < list.length; i++) {
+        setStatus("読み込み中… " + (i + 1) + " / " + list.length);
+        if (i > 0) await new Promise(r => setTimeout(r, 0));
+        try {
+          const source = await decode(list[i]);
+          const item = makeItem(list[i].name, source);
+          state.items.push(item);
+          grid.appendChild(item.el);
+          renderItem(item);
+          added++;
+        } catch (e) {
+          console.warn("decode failed:", list[i].name, e);
+          failed.push(list[i].name);
+        }
+      }
+
+      renderAll();
+
+      if (failed.length) {
+        const names = failed.slice(0, 2).join("、") + (failed.length > 2 ? " ほか" : "");
+        message = added + "枚を追加 / " + failed.length + "枚は読み込めませんでした（" + names + "）";
+        isError = true;
+      } else if (added) {
+        message = added + "枚を追加しました";
+      } else {
+        message = "読み込める画像がありませんでした";
+        isError = true;
+      }
+    } catch (e) {
+      console.error(e);
+      message = "読み込み中にエラーが発生しました";
+      isError = true;
+    } finally {
+      state.busy = false;
+      updateCounts();
+      if (message) setStatus(message, isError);
+    }
+  }
+
+  let addChain = Promise.resolve();
+
+  function queueAddFiles(files) {
+    addChain = addChain
+      .then(() => addFiles(files))
+      .catch((e) => {
+        console.error(e);
+        state.busy = false;
+        updateCounts();
+        setStatus("読み込みに失敗しました。もう一度試してください", true);
+      });
+    return addChain;
+  }
+
+  function removeItem(item) {
+    const idx = state.items.indexOf(item);
+    if (idx < 0) return;
+    state.items.splice(idx, 1);
+    item.el.remove();
+    if (item.bmp && item.bmp.close) item.bmp.close();
+    updateCounts();
+  }
+
+  /* ---------------- 書き出し ---------------- */
+  function baseName(name) {
+    return name.replace(/\.[^.]+$/, "") || "image";
+  }
+
+  function uniqueName(name, used) {
+    let candidate = name;
+    let n = 2;
+    while (used.has(candidate)) {
+      candidate = baseName(name) + " (" + n + ")_bw.png";
+      n++;
+    }
+    used.add(candidate);
+    return candidate;
+  }
+
+  async function fullResBlob(item) {
+    const w = item.srcW;
+    const h = item.srcH;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(item.bmp, 0, 0);
+
+    const src = ctx.getImageData(0, 0, w, h);
+    const out = processData(src, state.threshold, state.dither);
+    ctx.putImageData(out, 0, 0);
+
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob((b) => b ? resolve(b) : reject(new Error("PNGを作成できませんでした")), "image/png");
+    });
+  }
+
+  function downloadBlob(blob, filename) {
+    const a = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function saveOne(item, button) {
+    if (state.busy) return;
+    state.busy = true;
+    updateCounts();
+    const label = button.textContent;
+    button.textContent = "作成中…";
+    let message = null;
+    let isError = false;
+    try {
+      const blob = await fullResBlob(item);
+      downloadBlob(blob, baseName(item.name) + "_bw.png");
+      message = item.name + " を保存しました";
+    } catch (e) {
+      console.error(e);
+      message = "保存できませんでした（大きすぎる画像かもしれません）";
+      isError = true;
+    } finally {
+      state.busy = false;
+      button.textContent = label;
+      updateCounts();
+      if (message) setStatus(message, isError);
+    }
+  }
+
+  function timestamp() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes());
+  }
+
+  async function saveAll() {
+    if (state.busy || !state.items.length) return;
+    state.busy = true;
+    updateCounts();
+    zipBtn.disabled = true;
+    progress.classList.add("on");
+    progressBar.style.width = "0%";
+    let message = null;
+    let isError = false;
+
+    try {
+      const used = new Set();
+      const entries = [];
+      for (let i = 0; i < state.items.length; i++) {
+        const item = state.items[i];
+        setStatus("書き出し中… " + (i + 1) + " / " + state.items.length);
+        progressBar.style.width = Math.round((i / state.items.length) * 100) + "%";
+        const blob = await fullResBlob(item);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        entries.push({ name: uniqueName(baseName(item.name) + "_bw.png", used), data: bytes });
+        await new Promise(r => setTimeout(r, 0));
+      }
+
+      progressBar.style.width = "100%";
+      const zip = buildZip(entries);
+      downloadBlob(zip, "白黒_" + timestamp() + ".zip");
+      message = state.items.length + "枚をZIPにまとめて保存しました";
+    } catch (e) {
+      console.error(e);
+      message = "ZIPを作成できませんでした";
+      isError = true;
+    } finally {
+      state.busy = false;
+      progress.classList.remove("on");
+      updateCounts();
+      if (message) setStatus(message, isError);
+    }
+  }
+
+  /* ---------------- ZIP（無圧縮・外部ライブラリなし） ---------------- */
+  const CRC_TABLE = (function () {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(buf) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < buf.length; i++) {
+      c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function buildZip(entries) {
+    const enc = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+
+    const now = new Date();
+    const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+    const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+
+    for (const entry of entries) {
+      const nameBytes = enc.encode(entry.name);
+      const crc = crc32(entry.data);
+      const size = entry.data.length;
+
+      const local = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      local.set(nameBytes, 30);
+
+      parts.push(local, entry.data);
+
+      const cd = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cd.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cd.set(nameBytes, 46);
+      central.push(cd);
+
+      offset += local.length + size;
+    }
+
+    let centralSize = 0;
+    for (const c of central) centralSize += c.length;
+
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...parts, ...central, eocd], { type: "application/zip" });
+  }
+
+  /* ---------------- ファイル取得（フォルダ対応） ---------------- */
+
+  // drop イベントの直後にしか有効でない dataTransfer を、
+  // 待ち時間の前に「同期的に」配列へコピーしておく。
+  function snapshotDataTransfer(dt) {
+    const files = [];
+    const entries = [];
+    if (!dt) return { files, entries };
+
+    try {
+      const fl = dt.files;
+      if (fl) {
+        for (let i = 0; i < fl.length; i++) {
+          if (fl[i]) files.push(fl[i]);
+        }
+      }
+    } catch (e) { /* 無視 */ }
+
+    try {
+      const items = dt.items || [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item || (item.kind && item.kind !== "file")) continue;
+        let entry = null;
+        try {
+          entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+        } catch (e) {
+          entry = null;
+        }
+        if (entry) entries.push(entry);
+      }
+    } catch (e) { /* 無視 */ }
+
+    return { files, entries };
+  }
+
+  async function filesFromDataTransfer(snap, onProgress) {
+    const out = [];
+    const progress = typeof onProgress === "function" ? onProgress : null;
+    const files = (snap && snap.files) || [];
+    const entries = (snap && snap.entries) || [];
+    const hasDir = entries.some((en) => en && en.isDirectory);
+    const stats = { unsupported: [], errors: [], dirs: 0 };
+    let timedOut = false;
+    let timer = null;
+
+    const work = (async () => {
+      // フォルダがドロップされたときは、中の画像をまとめて集める
+      if (hasDir) {
+        for (const entry of entries) {
+          if (out.length >= MAX_SCAN_IMAGES) break;
+          await walkEntry(entry, out, progress, () => false, stats);
+        }
+        if (out.length) {
+          out.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+          return;
+        }
+      }
+
+      // ふつうのファイル（ドロップ時点で取得済み）をそのまま使う
+      for (let i = 0; i < files.length && out.length < MAX_SCAN_IMAGES; i++) {
+        out.push(files[i]);
+        if (progress) progress(out.length);
+      }
+
+      // フォルダ走査をしていなかった場合のみ、ファイル entry を辿る
+      if (!hasDir && !out.length) {
+        for (const entry of entries) {
+          if (out.length >= MAX_SCAN_IMAGES) break;
+          await walkEntry(entry, out, progress, () => false, stats);
+        }
+      }
+    })();
+
+    await Promise.race([
+      work,
+      new Promise((resolve) => { timer = setTimeout(() => { timedOut = true; resolve(); }, SCAN_TIMEOUT); }),
+    ]);
+    if (timer) clearTimeout(timer);
+
+    return { files: out.slice(), timedOut, stats };
+  }
+
+  function noteScanProblem(stats, entry, e) {
+    if (!stats || stats.errors.length >= 20) return;
+    const name = (entry && entry.name) || "?";
+    const reason = (e && (e.name || e.message)) || "エラー";
+    stats.errors.push(name + "（" + reason + "）");
+  }
+
+  async function walkEntry(entry, out, progress, isStopped, stats) {
+    if (!entry || out.length >= MAX_SCAN_IMAGES || (isStopped && isStopped())) return;
+    try {
+      if (entry.isFile) {
+        const file = await withTimeout(
+          new Promise((resolve, reject) => entry.file(resolve, reject)),
+          10000, "ファイルの取得がタイムアウトしました"
+        );
+        if (out.length < MAX_SCAN_IMAGES) {
+          if (isImageFile(file)) {
+            out.push(file);
+            if (progress) progress(out.length);
+          } else if (stats && file && file.name) {
+            if (stats.unsupported.length < 50) stats.unsupported.push(file.name);
+          }
+        }
+        return;
+      }
+      if (entry.isDirectory) {
+        if (stats) stats.dirs++;
+        const reader = entry.createReader();
+        while (out.length < MAX_SCAN_IMAGES) {
+          const batch = await withTimeout(
+            new Promise((resolve, reject) => reader.readEntries(resolve, reject)),
+            10000, "フォルダの読み込みがタイムアウトしました"
+          );
+          if (!batch.length) break;
+          for (const child of batch) {
+            if ((isStopped && isStopped()) || out.length >= MAX_SCAN_IMAGES) return;
+            await walkEntry(child, out, progress, isStopped, stats);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("skip entry:", entry && entry.name, e);
+      noteScanProblem(stats, entry, e);
+    }
+  }
+
+  /* ---------------- イベント ---------------- */
+  let renderTimer = null;
+
+  function scheduleRender() {
+    if (renderTimer) clearTimeout(renderTimer);
+    renderTimer = setTimeout(renderAll, 45);
+  }
+
+  slider.addEventListener("input", () => {
+    state.threshold = parseInt(slider.value, 10) || 0;
+    valEl.textContent = String(state.threshold);
+    saveSettings();
+    scheduleRender();
+  });
+
+  ditherEl.addEventListener("change", () => {
+    state.dither = ditherEl.checked;
+    saveSettings();
+    renderAll();
+  });
+
+  drop.addEventListener("click", () => fileInput.click());
+  drop.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files.length) {
+      queueAddFiles(Array.from(fileInput.files));
+    }
+    fileInput.value = "";
+  });
+
+  document.addEventListener("dragenter", (e) => {
+    e.preventDefault();
+    drop.classList.add("hot");
+  });
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null) drop.classList.remove("hot");
+  });
+  document.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    drop.classList.remove("hot");
+
+    // 重要: dataTransfer はイベント処理中にしか読めないので、await の前に写し取る
+    const snap = snapshotDataTransfer(e.dataTransfer);
+    if (!snap.files.length && !snap.entries.length) {
+      let types = [];
+      try { types = Array.from((e.dataTransfer && e.dataTransfer.types) || []); } catch (err) { types = []; }
+      console.log("[bw] drop: no files/entries. types =", types);
+      setStatus(
+        types.includes("text/uri-list") || types.includes("text/html")
+          ? "このページ上からは受け取れません。画像を保存してから、エクスプローラーからドラッグしてください"
+          : "画像を受け取れませんでした。エクスプローラーから画像かフォルダをドラッグしてください",
+        true
+      );
+      return;
+    }
+
+    setStatus(state.busy ? "前の読み込みが終わったら追加します…" : "読み込み中…");
+    try {
+      const result = await filesFromDataTransfer(snap, (n) => {
+        setStatus(n ? "画像を探しています… " + n + "枚" : "画像を探しています…");
+      });
+      if (!result.files.length) {
+        const st = result.stats || {};
+        const unsup = st.unsupported || [];
+        if (result.timedOut) {
+          setStatus("フォルダの読み込みに時間がかかりすぎました。中の画像を直接ドロップしてください", true);
+        } else if (unsup.length) {
+          const exts = [...new Set(
+            unsup.map((n) => (n.match(/\.[^.]+$/) || ["?"])[0].toLowerCase())
+          )].slice(0, 3).join("・");
+          setStatus(
+            "対応していない形式が " + unsup.length + "件 ありました（" + exts +
+            "）。PNG / JPEG / WebP に変えてからドロップしてください",
+            true
+          );
+        } else if ((st.errors || []).length) {
+          setStatus(
+            "フォルダの中身を読み取れませんでした（" + st.errors[0] +
+            "）。ZIPの中やスマホ直挿しではなく、画像を直接ドロップしてください",
+            true
+          );
+        } else {
+          setStatus("フォルダの中に画像がありませんでした", true);
+        }
+        console.log("[bw] drop scan:", {
+          files: snap.files.length, entries: snap.entries.length, stats: result.stats
+        });
+        return;
+      }
+      if (result.timedOut) {
+        setStatus("フォルダの読み込みが長いため、見つかった " + result.files.length + "枚から処理します");
+      }
+      await queueAddFiles(result.files);
+    } catch (err) {
+      console.error(err);
+      state.busy = false;
+      updateCounts();
+      setStatus("読み込みに失敗しました。もう一度試してください", true);
+    }
+  });
+
+  window.addEventListener("paste", (e) => {
+    const files = e.clipboardData && e.clipboardData.files;
+    if (files && files.length) queueAddFiles(Array.from(files));
+  });
+
+  clearBtn.addEventListener("click", () => {
+    if (!state.items.length || state.busy) return;
+    for (const item of state.items) {
+      if (item.bmp && item.bmp.close) item.bmp.close();
+    }
+    state.items = [];
+    grid.innerHTML = "";
+    updateCounts();
+  });
+
+  zipBtn.addEventListener("click", saveAll);
+
+  /* ---------------- 初期化 ---------------- */
+  loadSettings();
+  slider.value = String(state.threshold);
+  valEl.textContent = String(state.threshold);
+  ditherEl.checked = state.dither;
+  updateCounts();
+
+  // デバッグ・動作確認用
+  window.bwApp = {
+    state, addFiles, queueAddFiles, renderAll, buildZip, processData, fullResBlob,
+    filesFromDataTransfer, snapshotDataTransfer,
+  };
+})();
+</script>
+</body>
+</html>
