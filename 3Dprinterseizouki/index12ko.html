@@ -32,9 +32,18 @@ select{font:inherit;font-size:13px;padding:6px 8px;background:#10141d;color:#e5e
 input[type=file]{display:none}
 .draw-wrap{position:relative;width:100%;aspect-ratio:1/1;background:#fff;border:1px solid #46536a;border-radius:6px;overflow:hidden;touch-action:none}
 #drawing{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-#drawGrid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background-image:linear-gradient(to right,#52607922 1px,transparent 1px),linear-gradient(to bottom,#52607922 1px,transparent 1px),linear-gradient(to right,#52607955 2px,transparent 2px),linear-gradient(to bottom,#52607955 2px,transparent 2px);background-size:.625% 100%,100% .625%,25% 100%,100% 33.3333%}
-.tile-toggle-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0;max-width:320px}
-.tile-toggle{display:flex;align-items:center;justify-content:center;gap:5px;padding:5px;border:1px solid #3a465c;border-radius:5px;background:#10141d}
+#drawGrid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.setup-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+.setup-row input[type=number]{width:66px}
+.auto-size-note{font-size:11px;color:#8fb8ff}
+.tile-head{font-size:11px;color:#9da9ba;margin:8px 0 4px}
+.tile-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 8px;max-height:172px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+.tile-row{display:flex;align-items:center;gap:5px;padding:4px 5px;border:1px solid #3a465c;border-radius:6px;background:#10141d;min-width:0}
+.tile-row.off{opacity:.55}
+.tile-toggle{display:flex;align-items:center;gap:5px;flex:1;min-width:0;padding:0;border:0;background:none;cursor:pointer}
+.tile-toggle .tile-num{font-size:12px;color:#cfd9e8;min-width:16px}
+.tile-load{font-size:11px;padding:4px 7px;border-radius:5px;white-space:nowrap}
+#imageFile{display:none}
 .hint{font-size:11px;line-height:1.55;color:#9da9ba;margin:7px 0}
 .status{font-size:12px;color:#a8c9ff;min-height:18px}
 .height-output{font-size:12px;color:#cfe0ff;min-width:46px}
@@ -60,29 +69,36 @@ input[type=file]{display:none}
   <section class="card">
     <h2>できあがり（ドラッグで回転・ホイールで拡大）</h2>
     <div id="viewport">
-      <div class="view-note">土台：20cm×20cm・12個（4×3）・すきまあり　／　STLはmm単位</div>
+      <div class="view-note" id="layoutNote">土台：20cm×20cm・12個（4×3）・すきまあり　／　STLはmm単位</div>
     </div>
   </section>
   <section class="card">
     <h2>絵をかく・画像を読みこむ</h2>
+    <div class="setup-row">
+      <label for="baseCount">台座の数</label>
+      <select id="baseCount" aria-label="台座の数"></select>
+      <label for="sizeMode">台座の大きさ</label>
+      <select id="sizeMode" aria-label="台座の大きさ">
+        <option value="auto" selected>お任せ（20cm×20cmに合わせる）</option>
+        <option value="manual">自分で決める</option>
+      </select>
+      <span class="auto-size-note" id="autoSizeNote"></span>
+    </div>
+    <div class="setup-row" id="manualSizeRow">
+      <label for="baseWcm">幅</label>
+      <input id="baseWcm" type="number" min="1" max="20" step="0.1" value="5">
+      <span>cm</span>
+      <span>×</span>
+      <label for="baseDcm">奥行</label>
+      <input id="baseDcm" type="number" min="1" max="20" step="0.1" value="5">
+      <span>cm</span>
+    </div>
     <div class="draw-wrap">
       <canvas id="drawing" width="640" height="640" aria-label="立体にする絵を描く場所"></canvas>
-      <div id="drawGrid"></div>
+      <canvas id="drawGrid" width="640" height="640" aria-hidden="true"></canvas>
     </div>
-    <div class="tile-toggle-grid" id="tileToggles" aria-label="出力する台座">
-      <label class="tile-toggle"><input type="checkbox" data-tile="0" checked>1</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="1" checked>2</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="2" checked>3</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="3" checked>4</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="4" checked>5</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="5" checked>6</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="6" checked>7</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="7" checked>8</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="8" checked>9</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="9" checked>10</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="10" checked>11</label>
-      <label class="tile-toggle"><input type="checkbox" data-tile="11" checked>12</label>
-    </div>
+    <div class="tile-head">出力する台座（チェックを外すと出力しません）</div>
+    <div class="tile-list" id="tileToggles" aria-label="出力する台座"></div>
     <div class="controls">
       <label for="height">題材の高さ（黒い部分は一律）</label>
       <input id="height" type="range" min="0.1" max="3" step="0.1" value="0.5">
@@ -104,40 +120,61 @@ input[type=file]{display:none}
       <button id="eraser" type="button">けす</button>
       <label for="brush">太さ</label>
       <input id="brush" type="range" min="4" max="72" value="24">
-      <label><input id="highPerformance" type="checkbox">高性能モード（高精細・重め）</label>
+      <label><input id="highPerformance" type="checkbox">高精細モード（さらになめらか）</label>
       <button id="clear" class="danger" type="button">ぜんぶけす</button>
     </div>
     <div class="controls">
-      <label class="file-button" for="imageFile">白黒画像を読みこむ</label>
-      <input id="imageFile" type="file" accept="image/*">
       <label class="file-button" for="projectFile">JSONをひらく</label>
       <input id="projectFile" type="file" accept=".json,application/json">
       <button id="saveProject" type="button">JSONで保存</button>
       <button id="download" class="primary" type="button">STLをダウンロード</button>
     </div>
+    <input id="imageFile" type="file" accept="image/*">
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="hint">マス目は細かいグリッドと、12個のスタンプ位置（4×3）を示します。20cm×20cmの範囲に土台を平らに並べ、塗った部分は選んだ高さまで出っぱります。塗った部分に高低差はつかず、すべて同じ高さです。画面表示では土台と柵は白、描いた部分は黒です。通常は約0.7mm間隔、高性能モードでは約0.5mm間隔のグリッドで造形します。高性能モードは曲線の輪郭をなめらかにしますが、3D表示とSTL出力に時間がかかります。土台の厚みは1〜10mmで、12個すべてに適用されます。番号のチェックを外すと、その台座は出力されません。「外枠・柵をつける」をオンにすると、台座ごとの外周に一周の柵をつけます。左右で反転する・しないを選べます。白黒画像はたて横の比率を保って読みこみ、STLはプリンターのベッドに底面がつく向きで保存します。画像はこの端末の中だけで処理されます。</p>
+    <p class="hint">３Dプリンターのホットベッドは20cm×20cmです。最初に台座の数を選び、大きさは「お任せ」または「自分で決める」で指定できます。お任せは20cm×20cmの範囲で台座をなるべく大きく、すきま（5mm）をあけて並べます。自分で決めるときは幅・奥行を1〜20cmで入力してください（ベッドからはみ出す場合は自動で縮小します）。各台座の「読み込み」ボタンで、その台座だけに白黒画像を読みこめます。番号のチェックを外すと、その台座は出力されません。塗った部分は選んだ高さまで出っぱり、高低差はつかず一律です。描いた線は輪郭を自動でなめらかな曲線にしてから立体にします。高精細モードはさらに細かくなめらかにします（少し時間がかかります）。土台の厚みは1〜10mmです。「外枠・柵をつける」で台座ごとの外周に柵をつけます。左右反転は台座ごとの絵を左右反転します。STLはプリンターのベッドに底面がつく向き・mm単位で保存します。画像はこの端末の中だけで処理されます。</p>
   </section>
 </main>
 <script src="bundle.js"></script>
 <script>
 (() => {
   'use strict';
-  const WIDTH = 200;
-  const DEPTH = 200;
+  const WIDTH = 200;                          // ホットベッド 20cm
+  const DEPTH = 200;                          // ホットベッド 20cm
   const DEFAULT_BASE_THICKNESS = 3;
-  let GRID_W = 288;
-  let GRID_H = 288;
   const drawCanvas = document.getElementById('drawing');
+  const CANVAS_PX = drawCanvas.width;         // 描画キャンバスの一辺（px）
+  const PX_MM = WIDTH / CANVAS_PX;            // 1px あたりの mm
+  const MAX_BASES = 12;
+  const GAP_MM = 5;                           // 台座と台座のすきま（mm）
+  const MIN_BASE_MM = 10;                     // 台座の最小サイズ（1cm）
+  const MAX_BASE_MM = 200;                    // 台座の最大サイズ（20cm）
+  const FENCE_MM = 1.4;                       // 柵の厚み（mm）
+  const MIN_LOOP_AREA = 4;                    // これより小さい輪郭はノイズとして無視（px²）
+  const MAX_LOOPS = 400;                      // 台座1個あたりの最大輪郭数
   const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
+  const gridCanvas = document.getElementById('drawGrid');
+  const gridCtx = gridCanvas.getContext('2d');
   const viewport = document.getElementById('viewport');
   const tileToggles = document.getElementById('tileToggles');
   const status = document.getElementById('status');
-  const activeTiles = new Array(12).fill(true);
+  const layoutNote = document.getElementById('layoutNote');
+  const baseCountSelect = document.getElementById('baseCount');
+  const sizeModeSelect = document.getElementById('sizeMode');
+  const manualSizeRow = document.getElementById('manualSizeRow');
+  const baseWInput = document.getElementById('baseWcm');
+  const baseDInput = document.getElementById('baseDcm');
+  const autoSizeNote = document.getElementById('autoSizeNote');
+  const activeTiles = new Array(MAX_BASES).fill(true);
+  let baseCount = MAX_BASES;
+  let sizeMode = 'auto';
+  let manualWmm = 50;
+  let manualDmm = 50;
+  let layout = null;
+  let loadTargetTile = -1;
   let painting = false;
   let erase = false;
   let dirty = true;
-  let view, camera, renderer, model, regionMap, viewportObserver;
+  let view, camera, renderer, model, viewportObserver;
   let theta = 0.65;
   let phi = 0.9;
   let distance = 320;
@@ -188,189 +225,559 @@ input[type=file]{display:none}
     });
   }
 
-  function getRegionMap() {
-    const map = new Uint8Array(GRID_W * GRID_H);
-    const tileW = GRID_W / 4;
-    const tileH = GRID_H / 3;
-    const gapX = Math.max(1, Math.round(tileW * 0.12));
-    const gapZ = Math.max(1, Math.round(tileH * 0.12));
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 4; col++) {
-        if (!activeTiles[row * 4 + col]) continue;
-        const x0 = Math.round(col * tileW + gapX / 2);
-        const x1 = Math.round((col + 1) * tileW - gapX / 2);
-        const y0 = Math.round(row * tileH + gapZ / 2);
-        const y1 = Math.round((row + 1) * tileH - gapZ / 2);
-        for (let y = y0; y < y1; y++) {
-          for (let x = x0; x < x1; x++) map[y * GRID_W + x] = 1;
-        }
-      }
-    }
-    return map;
+  function formatMm(mm) {
+    return (Math.round(mm * 10) / 10).toFixed(1);
   }
 
-  function getFenceMap() {
-    const map = new Uint8Array(GRID_W * GRID_H);
-    if (!document.getElementById('outerFence').checked) return map;
-    const tileW = GRID_W / 4;
-    const tileH = GRID_H / 3;
-    const gapX = Math.max(1, Math.round(tileW * 0.12));
-    const gapZ = Math.max(1, Math.round(tileH * 0.12));
-    const fenceWidth = 2;
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 4; col++) {
-        if (!activeTiles[row * 4 + col]) continue;
-        const x0 = Math.round(col * tileW + gapX / 2);
-        const x1 = Math.round((col + 1) * tileW - gapX / 2);
-        const y0 = Math.round(row * tileH + gapZ / 2);
-        const y1 = Math.round((row + 1) * tileH - gapZ / 2);
-        for (let y = y0; y < y1; y++) {
-          for (let x = x0; x < x1; x++) {
-            if (x < x0 + fenceWidth || x >= x1 - fenceWidth ||
-                y < y0 + fenceWidth || y >= y1 - fenceWidth) {
-              map[y * GRID_W + x] = 1;
-            }
+  // 台座数と台座サイズから、20cm×20cmに最も大きく収まる並べ方を選ぶ
+  function chooseGrid(count, wMM, dMM) {
+    const gap = GAP_MM;
+    let best = null;
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+      const k = Math.min(
+        (WIDTH - gap * (cols - 1)) / (cols * wMM),
+        (DEPTH - gap * (rows - 1)) / (rows * dMM)
+      );
+      const balance = Math.abs(cols - rows);
+      if (!best || k > best.k + 1e-9 ||
+          (Math.abs(k - best.k) <= 1e-9 &&
+            (balance < best.balance || (balance === best.balance && cols > best.cols)))) {
+        best = { cols, rows, k, balance };
+      }
+    }
+    return best;
+  }
+
+  // 台座の数・大きさ・すきまから、20cm×20cmベッド上の配置を計算する
+  function computeLayout() {
+    const count = baseCount;
+    const gap = GAP_MM;
+    let wMM, dMM, cols, rows, shrunk = false;
+    if (sizeMode === 'auto') {
+      const grid = chooseGrid(count, 1, 1);
+      wMM = Math.max(MIN_BASE_MM, Math.min(MAX_BASE_MM, grid.k));
+      dMM = wMM;
+      cols = grid.cols;
+      rows = grid.rows;
+    } else {
+      wMM = Math.min(MAX_BASE_MM, Math.max(MIN_BASE_MM, manualWmm));
+      dMM = Math.min(MAX_BASE_MM, Math.max(MIN_BASE_MM, manualDmm));
+      const grid = chooseGrid(count, wMM, dMM);
+      if (grid.k < 1) {
+        wMM *= grid.k;
+        dMM *= grid.k;
+        shrunk = true;
+      }
+      cols = grid.cols;
+      rows = grid.rows;
+    }
+    const totalW = cols * wMM + (cols - 1) * gap;
+    const totalD = rows * dMM + (rows - 1) * gap;
+    const marginX = (WIDTH - totalW) / 2;
+    const marginY = (DEPTH - totalD) / 2;
+    const rects = [];
+    for (let i = 0; i < count; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x0mm = marginX + col * (wMM + gap);
+      const z0mm = marginY + row * (dMM + gap);
+      rects.push({
+        active: activeTiles[i] !== false,
+        x0: Math.round(x0mm / PX_MM),
+        x1: Math.round((x0mm + wMM) / PX_MM),
+        z0: Math.round(z0mm / PX_MM),
+        z1: Math.round((z0mm + dMM) / PX_MM)
+      });
+    }
+    return { count, cols, rows, wMM, dMM, gap, totalW, totalD, marginX, marginY, rects, shrunk };
+  }
+
+  function updateManualSizeState() {
+    const manual = sizeMode === 'manual';
+    baseWInput.disabled = !manual;
+    baseDInput.disabled = !manual;
+    manualSizeRow.style.display = manual ? '' : 'none';
+    if (layout) {
+      autoSizeNote.textContent = manual
+        ? ''
+        : `→ 1個あたり ${formatMm(layout.wMM / 10)}×${formatMm(layout.dMM / 10)} cm`;
+    }
+  }
+
+  function updateLayoutNote() {
+    if (!layout) return;
+    const sizeText = sizeMode === 'auto'
+      ? `お任せ ${formatMm(layout.wMM)}mm角`
+      : `${formatMm(layout.wMM)}×${formatMm(layout.dMM)}mm`;
+    layoutNote.textContent = `土台：20cm×20cm・${layout.count}個（${layout.cols}×${layout.rows}）・${sizeText}・すきま${layout.gap}mm　／　STLはmm単位`;
+  }
+
+  function drawGridOverlay() {
+    if (!layout) return;
+    const size = gridCanvas.width;
+    gridCtx.clearRect(0, 0, size, size);
+    const oneCm = 10 / PX_MM;
+    gridCtx.lineWidth = 1;
+    gridCtx.strokeStyle = 'rgba(72,92,124,0.18)';
+    gridCtx.beginPath();
+    for (let v = 0; v <= size + 0.1; v += oneCm) {
+      gridCtx.moveTo(v + 0.5, 0);
+      gridCtx.lineTo(v + 0.5, size);
+      gridCtx.moveTo(0, v + 0.5);
+      gridCtx.lineTo(size, v + 0.5);
+    }
+    gridCtx.stroke();
+    const fiveCm = 50 / PX_MM;
+    gridCtx.strokeStyle = 'rgba(72,92,124,0.32)';
+    gridCtx.beginPath();
+    for (let v = 0; v <= size + 0.1; v += fiveCm) {
+      gridCtx.moveTo(v + 0.5, 0);
+      gridCtx.lineTo(v + 0.5, size);
+      gridCtx.moveTo(0, v + 0.5);
+      gridCtx.lineTo(size, v + 0.5);
+    }
+    gridCtx.stroke();
+    gridCtx.strokeStyle = '#7a8fad';
+    gridCtx.lineWidth = 2;
+    gridCtx.strokeRect(1, 1, size - 2, size - 2);
+    gridCtx.font = 'bold 19px "Meiryo","Yu Gothic",sans-serif';
+    gridCtx.textBaseline = 'top';
+    for (let i = 0; i < layout.rects.length; i++) {
+      const r = layout.rects[i];
+      gridCtx.setLineDash(r.active ? [] : [7, 5]);
+      gridCtx.lineWidth = 2;
+      gridCtx.strokeStyle = r.active ? '#2f6fbe' : 'rgba(120,130,150,0.75)';
+      gridCtx.strokeRect(r.x0 + 1, r.z0 + 1, Math.max(1, r.x1 - r.x0 - 2), Math.max(1, r.z1 - r.z0 - 2));
+      const label = String(i + 1);
+      const tw = gridCtx.measureText(label).width;
+      gridCtx.setLineDash([]);
+      gridCtx.fillStyle = r.active ? 'rgba(47,111,190,0.9)' : 'rgba(110,120,140,0.9)';
+      gridCtx.fillRect(r.x0 + 3, r.z0 + 3, tw + 9, 23);
+      gridCtx.fillStyle = '#fff';
+      gridCtx.fillText(label, r.x0 + 7, r.z0 + 4);
+    }
+    gridCtx.setLineDash([]);
+  }
+
+  function renderTileControls() {
+    tileToggles.innerHTML = '';
+    for (let i = 0; i < baseCount; i++) {
+      const row = document.createElement('div');
+      row.className = 'tile-row' + (activeTiles[i] ? '' : ' off');
+      const label = document.createElement('label');
+      label.className = 'tile-toggle';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = activeTiles[i] !== false;
+      cb.dataset.tile = String(i);
+      const num = document.createElement('span');
+      num.className = 'tile-num';
+      num.textContent = String(i + 1);
+      label.appendChild(cb);
+      label.appendChild(num);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tile-load';
+      btn.dataset.load = String(i);
+      btn.textContent = '読み込み';
+      row.appendChild(label);
+      row.appendChild(btn);
+      tileToggles.appendChild(row);
+    }
+  }
+
+  function applyLayout(options) {
+    const opts = options || {};
+    layout = computeLayout();
+    updateManualSizeState();
+    updateLayoutNote();
+    drawGridOverlay();
+    renderTileControls();
+    if (!opts.silent) {
+      if (sizeMode === 'manual' && layout.shrunk) {
+        setStatus(`20cm×20cmに収まるように台座を自動で縮小しました（${formatMm(layout.wMM)}×${formatMm(layout.dMM)}mm）。`);
+      } else if (sizeMode === 'auto') {
+        setStatus(`お任せで${layout.count}個（${layout.cols}×${layout.rows}）を配置しました。台座は約${formatMm(layout.wMM)}mm角です。`);
+      } else {
+        setStatus(`${layout.count}個（${layout.cols}×${layout.rows}）を配置しました。台座は${formatMm(layout.wMM)}×${formatMm(layout.dMM)}mmです。`);
+      }
+    }
+    dirty = true;
+    scheduleBuild();
+  }
+
+  function signedArea(pts) {
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const q = pts[(i + 1) % pts.length];
+      sum += p[0] * q[1] - q[0] * p[1];
+    }
+    return sum / 2;
+  }
+
+  function chaikinClosed(pts, iterations) {
+    let current = pts;
+    for (let pass = 0; pass < iterations; pass++) {
+      const n = current.length;
+      const next = new Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const a = current[i];
+        const b = current[(i + 1) % n];
+        next[i * 2] = [a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25];
+        next[i * 2 + 1] = [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75];
+      }
+      current = next;
+    }
+    return current;
+  }
+
+  function resampleClosed(pts, spacing) {
+    const n = pts.length;
+    const segLen = new Float64Array(n);
+    let perimeter = 0;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      segLen[i] = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      perimeter += segLen[i];
+    }
+    if (!(perimeter > 0)) return pts;
+    const count = Math.max(8, Math.min(4000, Math.round(perimeter / spacing)));
+    const step = perimeter / count;
+    const out = [];
+    let seg = 0;
+    let acc = 0;
+    for (let k = 0; k < count; k++) {
+      const target = k * step;
+      while (seg < n - 1 && acc + segLen[seg] < target) {
+        acc += segLen[seg];
+        seg++;
+      }
+      const t = segLen[seg] > 0 ? (target - acc) / segLen[seg] : 0;
+      const a = pts[seg];
+      const b = pts[(seg + 1) % n];
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+    return out;
+  }
+
+  function pointInPolygon(point, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      if ((yi > point[1]) !== (yj > point[1]) &&
+          point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function inwardPoint(pts, area) {
+    const n = pts.length;
+    const tangentX = pts[1][0] - pts[n - 1][0];
+    const tangentY = pts[1][1] - pts[n - 1][1];
+    const len = Math.hypot(tangentX, tangentY) || 1;
+    const tx = tangentX / len;
+    const ty = tangentY / len;
+    const sign = area >= 0 ? 1 : -1;
+    const nx = sign > 0 ? -ty : ty;
+    const ny = sign > 0 ? tx : -tx;
+    return [pts[0][0] + nx * 0.6, pts[0][1] + ny * 0.6];
+  }
+
+  // マーチング・スクエア法で輪郭線を抽出する（値が iso の線をサブピクセル精度で追う）
+  function traceLoops(sample, x0, y0, x1, y1, iso) {
+    const nx = x1 - x0 + 3;
+    const ny = y1 - y0 + 3;
+    const vals = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      const py = y0 - 1 + j;
+      for (let i = 0; i < nx; i++) vals[j * nx + i] = sample(x0 - 1 + i, py);
+    }
+    const value = (i, j) => vals[j * nx + i];
+    const lerpT = (a, b) => {
+      const d = b - a;
+      if (d > -1e-12 && d < 1e-12) return 0.5;
+      const t = (iso - a) / d;
+      return t < 0 ? 0 : t > 1 ? 1 : t;
+    };
+    const segments = [];
+    const addSeg = (p, q) => {
+      if (p[0] !== q[0] || p[1] !== q[1]) segments.push({ a: p, b: q, used: false });
+    };
+    for (let j = 0; j + 1 < ny; j++) {
+      for (let i = 0; i + 1 < nx; i++) {
+        const vTL = value(i, j), vTR = value(i + 1, j), vBR = value(i + 1, j + 1), vBL = value(i, j + 1);
+        let code = 0;
+        if (vTL >= iso) code |= 1;
+        if (vTR >= iso) code |= 2;
+        if (vBR >= iso) code |= 4;
+        if (vBL >= iso) code |= 8;
+        if (code === 0 || code === 15) continue;
+        const top = () => [i + lerpT(vTL, vTR), j];
+        const bottom = () => [i + lerpT(vBL, vBR), j + 1];
+        const left = () => [i, j + lerpT(vTL, vBL)];
+        const right = () => [i + 1, j + lerpT(vTR, vBR)];
+        switch (code) {
+          case 1: case 14: addSeg(top(), left()); break;
+          case 2: case 13: addSeg(top(), right()); break;
+          case 3: case 12: addSeg(left(), right()); break;
+          case 4: case 11: addSeg(right(), bottom()); break;
+          case 6: case 9: addSeg(top(), bottom()); break;
+          case 7: case 8: addSeg(left(), bottom()); break;
+          case 5: {
+            if ((vTL + vTR + vBR + vBL) / 4 >= iso) { addSeg(left(), bottom()); addSeg(top(), right()); }
+            else { addSeg(top(), left()); addSeg(right(), bottom()); }
+            break;
+          }
+          case 10: {
+            if ((vTL + vTR + vBR + vBL) / 4 >= iso) { addSeg(top(), left()); addSeg(right(), bottom()); }
+            else { addSeg(left(), bottom()); addSeg(top(), right()); }
+            break;
           }
         }
       }
     }
-    return map;
+    const keyOf = p => p[0].toFixed(5) + ',' + p[1].toFixed(5);
+    const byStart = new Map();
+    const byEnd = new Map();
+    segments.forEach((seg, index) => {
+      const ks = keyOf(seg.a);
+      const ke = keyOf(seg.b);
+      if (!byStart.has(ks)) byStart.set(ks, []);
+      byStart.get(ks).push(index);
+      if (!byEnd.has(ke)) byEnd.set(ke, []);
+      byEnd.get(ke).push(index);
+    });
+    const loops = [];
+    for (const first of segments) {
+      if (first.used) continue;
+      first.used = true;
+      const pts = [first.a, first.b];
+      for (let guard = segments.length + 1; guard-- > 0;) {
+        const tail = pts[pts.length - 1];
+        const k = keyOf(tail);
+        let nextPt = null;
+        for (const idx of (byStart.get(k) || [])) {
+          const cand = segments[idx];
+          if (!cand.used) { cand.used = true; nextPt = cand.b; break; }
+        }
+        if (!nextPt) {
+          for (const idx of (byEnd.get(k) || [])) {
+            const cand = segments[idx];
+            if (!cand.used) { cand.used = true; nextPt = cand.a; break; }
+          }
+        }
+        if (!nextPt) break;
+        pts.push(nextPt);
+      }
+      const clean = [];
+      for (const p of pts) {
+        const last = clean[clean.length - 1];
+        if (!last || Math.abs(last[0] - p[0]) > 1e-6 || Math.abs(last[1] - p[1]) > 1e-6) clean.push(p);
+      }
+      if (clean.length >= 2) {
+        const firstPt = clean[0];
+        const lastPt = clean[clean.length - 1];
+        if (Math.abs(firstPt[0] - lastPt[0]) <= 1e-6 && Math.abs(firstPt[1] - lastPt[1]) <= 1e-6) clean.pop();
+      }
+      if (clean.length >= 3) loops.push(clean.map(p => [x0 - 1 + p[0], y0 - 1 + p[1]]));
+    }
+    return loops;
   }
 
   function buildTriangles() {
-    const pixels = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
-    const raised = new Float32Array(GRID_W * GRID_H);
+    if (!layout) layout = computeLayout();
+    const image = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height);
+    const data = image.data;
     const baseThickness = Number(document.getElementById('baseThickness').value);
     const maxHeight = Number(document.getElementById('height').value) * 10;
     const mirror = document.getElementById('mirror').value === 'yes';
-    const smooth = document.getElementById('highPerformance').checked;
-    const darknessMap = new Float32Array(GRID_W * GRID_H);
-    for (let y = 0; y < GRID_H; y++) {
-      for (let x = 0; x < GRID_W; x++) {
-        const i = y * GRID_W + x;
-        if (regionMap[i]) {
-          const gridX = mirror ? GRID_W - 1 - x : x;
-          const sx = Math.min(drawCanvas.width - 1, Math.floor((gridX + 0.5) * drawCanvas.width / GRID_W));
-          const sy = Math.min(drawCanvas.height - 1, Math.floor((y + 0.5) * drawCanvas.height / GRID_H));
-          const p = (sy * drawCanvas.width + sx) * 4;
-          const darkness = 1 - (0.299 * pixels.data[p] + 0.587 * pixels.data[p + 1] + 0.114 * pixels.data[p + 2]) / 255;
-          darknessMap[i] = smooth ? darkness : (darkness >= 0.5 ? 1 : 0);
-        }
-      }
-    }
-    if (smooth) {
-      let source = darknessMap;
-      for (let pass = 0; pass < 2; pass++) {
-        const blurred = new Float32Array(source.length);
-        for (let y = 0; y < GRID_H; y++) {
-          for (let x = 0; x < GRID_W; x++) {
-            const i = y * GRID_W + x;
-            if (!regionMap[i]) continue;
-            let sum = 0;
-            let weight = 0;
-            for (let oy = -1; oy <= 1; oy++) {
-              for (let ox = -1; ox <= 1; ox++) {
-                const sx = x + ox;
-                const sy = y + oy;
-                if (sx < 0 || sx >= GRID_W || sy < 0 || sy >= GRID_H) continue;
-                const ni = sy * GRID_W + sx;
-                if (!regionMap[ni]) continue;
-                const w = ox === 0 && oy === 0 ? 4 : (ox === 0 || oy === 0 ? 2 : 1);
-                sum += source[ni] * w;
-                weight += w;
-              }
-            }
-            blurred[i] = weight ? sum / weight : 0;
-          }
-        }
-        source = blurred;
-      }
-      darknessMap.set(source);
-    }
-    for (let i = 0; i < raised.length; i++) {
-      raised[i] = regionMap[i] ? baseThickness + darknessMap[i] * maxHeight : 0;
-    }
-    const fenceMap = getFenceMap();
-    if (document.getElementById('outerFence').checked) {
-      const fenceHeight = baseThickness + maxHeight;
-      for (let i = 0; i < raised.length; i++) {
-        if (fenceMap[i]) raised[i] = fenceHeight;
-      }
-    }
+    const fenceOn = document.getElementById('outerFence').checked;
+    const highPerf = document.getElementById('highPerformance').checked;
+    const chaikinIters = highPerf ? 4 : 3;
+    const spacing = highPerf ? 1.0 : 1.7;
+    const fenceW = FENCE_MM / PX_MM;
+    const topY = baseThickness + maxHeight;
 
     const positions = [];
     const normals = [];
     const colors = [];
     const baseColor = [1, 1, 1];
     const artworkColor = [0.03, 0.03, 0.03];
-    function normalOf(a, b, c) {
-      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      let nx = ab[1] * ac[2] - ab[2] * ac[1];
-      let ny = ab[2] * ac[0] - ab[0] * ac[2];
-      let nz = ab[0] * ac[1] - ab[1] * ac[0];
-      const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-      return [nx / length, ny / length, nz / length];
-    }
-    function tri(a, b, c, color, na, nb, nc) {
-      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-      const n = normalOf(a, b, c);
-      const va = na || n;
-      const vb = nb || n;
-      const vc = nc || n;
-      normals.push(...va, ...vb, ...vc);
-      colors.push(...color, ...color, ...color);
-    }
-    function quad(a, b, c, d, color = baseColor, na, nb, nc, nd) {
-      tri(a, b, c, color, na, nb, nc);
-      tri(a, c, d, color, na, nc, nd);
-    }
-    const dx = WIDTH / GRID_W;
-    const dz = DEPTH / GRID_H;
-    const point = (x, y, z) => [x * dx - WIDTH / 2, y, z * dz - DEPTH / 2];
-    const topNormal = (x, z) => {
-      if (!smooth) return [0, 1, 0];
-      const heightAt = (sx, sz) => {
-        if (sx < 0 || sx >= GRID_W || sz < 0 || sz >= GRID_H) return 0;
-        const ni = sz * GRID_W + sx;
-        return regionMap[ni] ? raised[ni] : 0;
-      };
-      const west = heightAt(x - 1, z);
-      const east = heightAt(x + 1, z);
-      const north = heightAt(x, z - 1);
-      const south = heightAt(x, z + 1);
-      const nx = -(east - west) / (2 * dx);
-      const nz = -(south - north) / (2 * dz);
-      const length = Math.sqrt(nx * nx + 1 + nz * nz);
-      return [nx / length, 1 / length, nz / length];
-    };
-    for (let z = 0; z < GRID_H; z++) {
-      for (let x = 0; x < GRID_W; x++) {
-        const i = z * GRID_W + x;
-        if (!regionMap[i]) continue;
-        const top = raised[i];
-        const artwork = darknessMap[i] >= 0.5 && !fenceMap[i];
-        const color = artwork ? artworkColor : baseColor;
-        const x0 = x, x1 = x + 1, z0 = z, z1 = z + 1;
-        if (smooth) {
-          const n00 = topNormal(x0, z0);
-          const n01 = topNormal(x0, z1);
-          const n11 = topNormal(x1, z1);
-          const n10 = topNormal(x1, z0);
-          quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0), color, n00, n01, n11, n10);
-        } else {
-          quad(point(x0, top, z0), point(x0, top, z1), point(x1, top, z1), point(x1, top, z0), color);
-        }
-        quad(point(x0, 0, z0), point(x1, 0, z0), point(x1, 0, z1), point(x0, 0, z1));
 
-        const west = x ? raised[i - 1] : 0;
-        const east = x + 1 < GRID_W ? raised[i + 1] : 0;
-        const north = z ? raised[i - GRID_W] : 0;
-        const south = z + 1 < GRID_H ? raised[i + GRID_W] : 0;
-        if (top > west) quad(point(x0, west, z0), point(x0, west, z1), point(x0, top, z1), point(x0, top, z0), color);
-        if (top > east) quad(point(x1, east, z0), point(x1, top, z0), point(x1, top, z1), point(x1, east, z1), color);
-        if (top > north) quad(point(x0, north, z0), point(x0, top, z0), point(x1, top, z0), point(x1, north, z0), color);
-        if (top > south) quad(point(x0, south, z1), point(x1, south, z1), point(x1, top, z1), point(x0, top, z1), color);
+    function tri(a, b, c, color, na, nb, nc) {
+      const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+      const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+      let nx = aby * acz - abz * acy;
+      let ny = abz * acx - abx * acz;
+      let nz = abx * acy - aby * acx;
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      const n = [nx / len, ny / len, nz / len];
+      const va = na || n;
+      const vb = nb || na || n;
+      const vc = nc || na || n;
+      positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      normals.push(va[0], va[1], va[2], vb[0], vb[1], vb[2], vc[0], vc[1], vc[2]);
+      colors.push(color[0], color[1], color[2], color[0], color[1], color[2], color[0], color[1], color[2]);
+    }
+
+    const toWX = px => (px - CANVAS_PX / 2) * PX_MM;
+    const toWZ = py => (py - CANVAS_PX / 2) * PX_MM;
+
+    // 輪郭（外周と穴）から、なめらかな側面を持つ閉じた柱を作る
+    function emitWalls(pts, y0, y1, color, smoothWall, isOuter) {
+      const n = pts.length;
+      if (n < 2) return;
+      const w = new Array(n);
+      for (let i = 0; i < n; i++) w[i] = [toWX(pts[i][0]), toWZ(pts[i][1])];
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        const p = w[i];
+        const q = w[(i + 1) % n];
+        sum += p[0] * q[1] - q[0] * p[1];
+      }
+      const sign = sum >= 0 ? 1 : -1;
+      const edgeN = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const p = w[i];
+        const q = w[(i + 1) % n];
+        const ex = q[0] - p[0];
+        const ez = q[1] - p[1];
+        let nx = sign > 0 ? ez : -ez;
+        let nz = sign > 0 ? -ex : ex;
+        if (!isOuter) { nx = -nx; nz = -nz; }
+        const len = Math.hypot(nx, nz) || 1;
+        edgeN[i] = [nx / len, nz / len];
+      }
+      const vertN = new Array(n);
+      for (let i = 0; i < n; i++) {
+        if (!smoothWall) {
+          vertN[i] = edgeN[i];
+          continue;
+        }
+        const prev = edgeN[(i - 1 + n) % n];
+        const cur = edgeN[i];
+        let nx = prev[0] + cur[0];
+        let nz = prev[1] + cur[1];
+        const len = Math.hypot(nx, nz) || 1;
+        vertN[i] = [nx / len, nz / len];
+      }
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const bi = [w[i][0], y0, w[i][1]];
+        const ti = [w[i][0], y1, w[i][1]];
+        const bj = [w[j][0], y0, w[j][1]];
+        const tj = [w[j][0], y1, w[j][1]];
+        const na = [vertN[i][0], 0, vertN[i][1]];
+        const nb = [vertN[j][0], 0, vertN[j][1]];
+        if (isOuter) {
+          tri(bi, ti, tj, color, na, na, nb);
+          tri(bi, tj, bj, color, na, nb, nb);
+        } else {
+          tri(bi, tj, ti, color, na, nb, na);
+          tri(bi, bj, tj, color, na, nb, nb);
+        }
+      }
+    }
+
+    function emitPrism(loop, holes, y0, y1, color, smoothWall) {
+      const flat = [];
+      const toV2 = pts => pts.map(p => {
+        const v = new THREE.Vector2(toWX(p[0]), toWZ(p[1]));
+        flat.push(v);
+        return v;
+      });
+      const outerV2 = toV2(loop);
+      const holeV2s = holes.map(h => toV2(h));
+      let faces = [];
+      try {
+        faces = THREE.ShapeUtils.triangulateShape(outerV2, holeV2s);
+      } catch (error) {
+        faces = [];
+      }
+      for (const f of faces) {
+        const A = flat[f[0]], B = flat[f[1]], C = flat[f[2]];
+        const cross = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x);
+        if (cross > 0) {
+          tri([A.x, y1, A.y], [C.x, y1, C.y], [B.x, y1, B.y], color);
+          tri([A.x, y0, A.y], [B.x, y0, B.y], [C.x, y0, C.y], color);
+        } else {
+          tri([A.x, y1, A.y], [B.x, y1, B.y], [C.x, y1, C.y], color);
+          tri([A.x, y0, A.y], [C.x, y0, C.y], [B.x, y0, B.y], color);
+        }
+      }
+      emitWalls(loop, y0, y1, color, smoothWall, true);
+      for (const hole of holes) emitWalls(hole, y0, y1, color, smoothWall, false);
+    }
+
+    function darknessAt(px, py) {
+      const x = Math.max(0, Math.min(drawCanvas.width - 1, px));
+      const y = Math.max(0, Math.min(drawCanvas.height - 1, py));
+      const i = (y * drawCanvas.width + x) * 4;
+      return 1 - (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+    }
+
+    const rectLoop = rect => [[rect.x0, rect.z0], [rect.x1, rect.z0], [rect.x1, rect.z1], [rect.x0, rect.z1]];
+
+    for (const rect of layout.rects) {
+      if (!rect.active) continue;
+      emitPrism(rectLoop(rect), [], 0, baseThickness, baseColor, false);
+      if (fenceOn) {
+        const inner = {
+          x0: rect.x0 + fenceW,
+          x1: rect.x1 - fenceW,
+          z0: rect.z0 + fenceW,
+          z1: rect.z1 - fenceW
+        };
+        emitPrism(rectLoop(rect), [rectLoop(inner)], 0, topY, baseColor, false);
+      }
+      const sample = (px, py) => {
+        if (px < rect.x0 || px > rect.x1 || py < rect.z0 || py > rect.z1) return 0;
+        if (fenceOn &&
+            (px < rect.x0 + fenceW || px > rect.x1 - fenceW ||
+             py < rect.z0 + fenceW || py > rect.z1 - fenceW)) return 0;
+        // 左右反転は台座ごと（絵が別の台座へ移動しない）
+        const sx = mirror ? (rect.x0 + rect.x1 - px) : px;
+        return darknessAt(sx, py);
+      };
+      const loops = traceLoops(sample, rect.x0, rect.z0, rect.x1, rect.z1, 0.5)
+        .filter(pts => Math.abs(signedArea(pts)) >= MIN_LOOP_AREA)
+        .map(pts => chaikinClosed(pts, chaikinIters))
+        .map(pts => resampleClosed(pts, spacing));
+      if (!loops.length) continue;
+      const infos = loops.map(pts => ({ pts, area: signedArea(pts) }));
+      if (infos.length > MAX_LOOPS) {
+        infos.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+        infos.length = MAX_LOOPS;
+      }
+      for (const info of infos) info.testPoint = inwardPoint(info.pts, info.area);
+      for (let i = 0; i < infos.length; i++) {
+        const info = infos[i];
+        let parent = -1;
+        let best = Infinity;
+        for (let j = 0; j < infos.length; j++) {
+          if (i === j) continue;
+          const size = Math.abs(infos[j].area);
+          if (size <= Math.abs(info.area) || size >= best) continue;
+          if (pointInPolygon(info.testPoint, infos[j].pts)) {
+            best = size;
+            parent = j;
+          }
+        }
+        info.parent = parent;
+      }
+      infos.forEach((info, index) => { info.index = index; });
+      for (const info of infos) {
+        let depth = 0;
+        for (let p = info.parent; p >= 0; p = infos[p].parent) depth++;
+        if (depth % 2 !== 0) continue;
+        const holes = infos.filter(h => h.parent === info.index).map(h => h.pts);
+        emitPrism(info.pts, holes, 0, topY, artworkColor, true);
       }
     }
     return { positions, normals, colors };
@@ -392,7 +799,10 @@ input[type=file]{display:none}
     model = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide }));
     view.add(model);
     renderer.render(view, camera);
-    setStatus('黒い部分が高くなります。STLはmmで出力されます。');
+    const sizeText = sizeMode === 'auto'
+      ? `お任せ ${formatMm(layout.wMM)}mm角`
+      : `${formatMm(layout.wMM)}×${formatMm(layout.dMM)}mm`;
+    setStatus(`黒い部分が高くなります。台座${layout.count}個（${layout.cols}×${layout.rows}）・${sizeText}。STLはmm単位です。`);
   }
 
   function updateCamera() {
@@ -440,7 +850,15 @@ input[type=file]{display:none}
     const grid = new THREE.GridHelper(240, 192, 0x56647b, 0x394252);
     grid.position.y = -0.08;
     view.add(grid);
-    regionMap = getRegionMap();
+    // 20cm×20cm ホットベッドの範囲
+    const bedGeo = new THREE.BufferGeometry();
+    bedGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      -WIDTH / 2, 0.02, -DEPTH / 2,  WIDTH / 2, 0.02, -DEPTH / 2,
+       WIDTH / 2, 0.02, -DEPTH / 2,  WIDTH / 2, 0.02,  DEPTH / 2,
+       WIDTH / 2, 0.02,  DEPTH / 2, -WIDTH / 2, 0.02,  DEPTH / 2,
+      -WIDTH / 2, 0.02,  DEPTH / 2, -WIDTH / 2, 0.02, -DEPTH / 2
+    ]), 3));
+    view.add(new THREE.LineSegments(bedGeo, new THREE.LineBasicMaterial({ color: 0x6f9bd8, transparent: true, opacity: 0.75 })));
     resize();
     buildModel();
   }
@@ -489,12 +907,17 @@ input[type=file]{display:none}
   function saveProject() {
     const project = {
       format: 'oekaki-3d-project',
-      version: 1,
+      version: 2,
+      baseCount,
+      sizeMode,
+      baseWcm: Math.round(manualWmm) / 10,
+      baseDcm: Math.round(manualDmm) / 10,
       heightCm: Number(document.getElementById('height').value),
       baseThicknessMm: Number(document.getElementById('baseThickness').value),
       brushSize: Number(document.getElementById('brush').value),
       mirror: document.getElementById('mirror').value === 'yes',
       outerFence: document.getElementById('outerFence').checked,
+      highPerformance: document.getElementById('highPerformance').checked,
       activeTiles: activeTiles.slice(),
       drawingPng: drawCanvas.toDataURL('image/png')
     };
@@ -505,7 +928,7 @@ input[type=file]{display:none}
     link.download = 'oekaki-3d.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus('絵と高さの設定をJSONで保存しました。');
+    setStatus('絵と設定をJSONで保存しました。');
   }
 
   function openProject(file) {
@@ -518,7 +941,18 @@ input[type=file]{display:none}
         setStatus('JSONを読みこめませんでした。ファイルの内容を確認してください。');
         return;
       }
-      if (!project || project.format !== 'oekaki-3d-project' || project.version !== 1 ||
+      const version = project && project.version;
+      const isV2 = version === 2;
+      const validV2 = !isV2 || (
+        Number.isInteger(project.baseCount) && project.baseCount >= 1 && project.baseCount <= MAX_BASES &&
+        (project.sizeMode === 'auto' || project.sizeMode === 'manual') &&
+        (project.baseWcm === undefined ||
+          (Number.isFinite(project.baseWcm) && project.baseWcm >= 1 && project.baseWcm <= 20)) &&
+        (project.baseDcm === undefined ||
+          (Number.isFinite(project.baseDcm) && project.baseDcm >= 1 && project.baseDcm <= 20))
+      );
+      if (!project || project.format !== 'oekaki-3d-project' || (version !== 1 && version !== 2) ||
+          !validV2 ||
           typeof project.drawingPng !== 'string' || !project.drawingPng.startsWith('data:image/png;base64,') ||
           !Number.isFinite(project.heightCm) || project.heightCm < 0.1 || project.heightCm > 3 ||
           Math.round(project.heightCm * 10) !== project.heightCm * 10 ||
@@ -526,14 +960,34 @@ input[type=file]{display:none}
             (!Number.isInteger(project.baseThicknessMm) || project.baseThicknessMm < 1 || project.baseThicknessMm > 10)) ||
           !Number.isInteger(project.brushSize) || project.brushSize < 4 || project.brushSize > 72 ||
           (project.activeTiles !== undefined &&
-            (!Array.isArray(project.activeTiles) || project.activeTiles.length !== 12 ||
+            (!Array.isArray(project.activeTiles) || project.activeTiles.length !== MAX_BASES ||
               project.activeTiles.some(enabled => typeof enabled !== 'boolean')))) {
         setStatus('このJSONファイルは読みこめません。保存したプロジェクトJSONを選んでください。');
         return;
       }
       const image = new Image();
       image.onload = () => {
-        setWhiteCanvas();
+        if (isV2) {
+          baseCount = project.baseCount;
+          sizeMode = project.sizeMode;
+          manualWmm = (project.baseWcm ?? 5) * 10;
+          manualDmm = (project.baseDcm ?? 5) * 10;
+          document.getElementById('highPerformance').checked = project.highPerformance === true;
+        } else {
+          baseCount = MAX_BASES;
+          sizeMode = 'auto';
+          manualWmm = 50;
+          manualDmm = 50;
+        }
+        baseCountSelect.value = String(baseCount);
+        sizeModeSelect.value = sizeMode;
+        baseWInput.value = String(Math.round(manualWmm) / 10);
+        baseDInput.value = String(Math.round(manualDmm) / 10);
+        const enabledTiles = project.activeTiles || new Array(MAX_BASES).fill(true);
+        for (let i = 0; i < MAX_BASES; i++) activeTiles[i] = enabledTiles[i] !== false;
+        applyLayout({ silent: true });
+        drawCtx.fillStyle = '#fff';
+        drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
         const scale = Math.min(drawCanvas.width / image.width, drawCanvas.height / image.height);
         const width = image.width * scale;
         const height = image.height * scale;
@@ -547,21 +1001,53 @@ input[type=file]{display:none}
         document.getElementById('mirror').value = project.mirror === true ? 'yes' : 'no';
         document.getElementById('outerFence').checked =
           project.outerFence !== false;
-        const enabledTiles = project.activeTiles || new Array(12).fill(true);
-        tileToggles.querySelectorAll('input[data-tile]').forEach((input, index) => {
-          activeTiles[index] = enabledTiles[index];
-          input.checked = enabledTiles[index];
-        });
-        regionMap = getRegionMap();
+        updateManualSizeState();
         dirty = true;
         scheduleBuild();
-        setStatus('JSONを読みこみました。絵と高さの設定を復元しました。');
+        setStatus('JSONを読みこみました。絵と設定を復元しました。');
       };
       image.onerror = () => setStatus('JSON内の画像を読みこめませんでした。');
       image.src = project.drawingPng;
     };
     reader.onerror = () => setStatus('JSONファイルを読みこめませんでした。');
     reader.readAsText(file);
+  }
+
+  function loadImageIntoTile(index, file) {
+    if (!layout || !layout.rects[index]) return;
+    const image = new Image();
+    image.onload = () => {
+      const rect = layout.rects[index];
+      const fenceOn = document.getElementById('outerFence').checked;
+      const inset = fenceOn ? FENCE_MM / PX_MM : 0;
+      const rx0 = rect.x0 + inset;
+      const rx1 = rect.x1 - inset;
+      const rz0 = rect.z0 + inset;
+      const rz1 = rect.z1 - inset;
+      drawCtx.fillStyle = '#fff';
+      drawCtx.fillRect(rect.x0, rect.z0, rect.x1 - rect.x0, rect.z1 - rect.z0);
+      const rw = Math.max(1, rx1 - rx0);
+      const rh = Math.max(1, rz1 - rz0);
+      const scale = Math.min(rw / image.width, rh / image.height);
+      const w = image.width * scale;
+      const h = image.height * scale;
+      drawCtx.drawImage(image, rx0 + (rw - w) / 2, rz0 + (rh - h) / 2, w, h);
+      URL.revokeObjectURL(image.src);
+      if (!activeTiles[index]) {
+        activeTiles[index] = true;
+        if (layout.rects[index]) layout.rects[index].active = true;
+        renderTileControls();
+        drawGridOverlay();
+      }
+      dirty = true;
+      scheduleBuild();
+      setStatus(`台座 ${index + 1} に画像を読み込みました。黒い部分が高くなります。`);
+    };
+    image.onerror = () => {
+      setStatus('画像を読みこめませんでした。別の画像を選んでください。');
+      URL.revokeObjectURL(image.src);
+    };
+    image.src = URL.createObjectURL(file);
   }
 
   drawCanvas.addEventListener('pointerdown', event => {
@@ -595,13 +1081,10 @@ input[type=file]{display:none}
   });
   document.getElementById('clear').addEventListener('click', setWhiteCanvas);
   document.getElementById('highPerformance').addEventListener('change', event => {
-    GRID_W = event.target.checked ? 384 : 288;
-    GRID_H = event.target.checked ? 384 : 288;
-    regionMap = getRegionMap();
     dirty = true;
     scheduleBuild();
     setStatus(event.target.checked
-      ? '高性能モードを有効にしました。曲線を細かく表示します。'
+      ? '高精細モードを有効にしました。輪郭を細かく、なめらかに造形します。'
       : '標準モードに戻しました。');
   });
   document.getElementById('height').addEventListener('input', event => {
@@ -628,34 +1111,54 @@ input[type=file]{display:none}
       ? '左右を反転して出力します。'
       : '左右を反転せず出力します。');
   });
+  baseCountSelect.addEventListener('change', () => {
+    baseCount = Number(baseCountSelect.value);
+    applyLayout();
+  });
+  sizeModeSelect.addEventListener('change', () => {
+    sizeMode = sizeModeSelect.value === 'manual' ? 'manual' : 'auto';
+    applyLayout();
+  });
+  function readManualSizeInputs() {
+    const w = parseFloat(baseWInput.value);
+    const d = parseFloat(baseDInput.value);
+    if (Number.isFinite(w)) manualWmm = Math.min(MAX_BASE_MM, Math.max(MIN_BASE_MM, w * 10));
+    if (Number.isFinite(d)) manualDmm = Math.min(MAX_BASE_MM, Math.max(MIN_BASE_MM, d * 10));
+  }
+  function applyManualSize() {
+    if (sizeMode !== 'manual') return;
+    readManualSizeInputs();
+    applyLayout();
+  }
+  baseWInput.addEventListener('input', applyManualSize);
+  baseDInput.addEventListener('input', applyManualSize);
+  baseWInput.addEventListener('change', applyManualSize);
+  baseDInput.addEventListener('change', applyManualSize);
+
   tileToggles.addEventListener('change', event => {
     if (!(event.target instanceof HTMLInputElement) || event.target.dataset.tile === undefined) return;
-    activeTiles[Number(event.target.dataset.tile)] = event.target.checked;
-    regionMap = getRegionMap();
+    const index = Number(event.target.dataset.tile);
+    activeTiles[index] = event.target.checked;
+    if (layout && layout.rects[index]) layout.rects[index].active = event.target.checked;
+    const row = event.target.closest('.tile-row');
+    if (row) row.classList.toggle('off', !event.target.checked);
+    drawGridOverlay();
     dirty = true;
     scheduleBuild();
   });
+  tileToggles.addEventListener('click', event => {
+    const btn = event.target.closest('button[data-load]');
+    if (!btn) return;
+    loadTargetTile = Number(btn.dataset.load);
+    document.getElementById('imageFile').click();
+  });
   document.getElementById('imageFile').addEventListener('change', event => {
     const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    const image = new Image();
-    image.onload = () => {
-      setWhiteCanvas();
-      const scale = Math.min(drawCanvas.width / image.width, drawCanvas.height / image.height);
-      const width = image.width * scale;
-      const height = image.height * scale;
-      drawCtx.drawImage(image, (drawCanvas.width - width) / 2, (drawCanvas.height - height) / 2, width, height);
-      URL.revokeObjectURL(image.src);
-      dirty = true;
-      scheduleBuild();
-      setStatus('画像を読みこみました。黒い部分が高くなります。');
-    };
-    image.onerror = () => {
-      setStatus('画像を読みこめませんでした。別の画像を選んでください。');
-      URL.revokeObjectURL(image.src);
-    };
-    image.src = URL.createObjectURL(file);
+    const target = loadTargetTile;
+    loadTargetTile = -1;
     event.target.value = '';
+    if (!file || target < 0) return;
+    loadImageIntoTile(target, file);
   });
   document.getElementById('projectFile').addEventListener('change', event => {
     const file = event.target.files && event.target.files[0];
@@ -692,6 +1195,17 @@ input[type=file]{display:none}
     viewportObserver.observe(viewport);
   }
 
+  for (let i = 1; i <= MAX_BASES; i++) {
+    const option = document.createElement('option');
+    option.value = String(i);
+    option.textContent = String(i) + '個';
+    if (i === baseCount) option.selected = true;
+    baseCountSelect.appendChild(option);
+  }
+  sizeModeSelect.value = sizeMode;
+  baseWInput.value = String(manualWmm / 10);
+  baseDInput.value = String(manualDmm / 10);
+  applyLayout({ silent: true });
   setWhiteCanvas();
   init3D();
 })();
