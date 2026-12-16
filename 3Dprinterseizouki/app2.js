@@ -1983,6 +1983,15 @@ function writeSTL(geom) {
 
 function exportSTL() {
   showBusy(true);
+  // バーを画面に描いてから重いCSG処理を始める
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      startExportSTL();
+    });
+  });
+}
+
+function startExportSTL() {
   computeCSG().then(function (geom) {
     try {
       var ni = geom.toNonIndexed();
@@ -2008,6 +2017,15 @@ function exportSTL() {
 
 function applyMerge() {
   showBusy(true);
+  // バーを画面に描いてから重いCSG処理を始める
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      startApplyMerge();
+    });
+  });
+}
+
+function startApplyMerge() {
   computeCSG().then(function (geom) {
     try {
       showBusy(false);
