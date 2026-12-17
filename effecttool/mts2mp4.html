@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MTS → MP4 変換ツール</title>
+<style>
+:root{--bg:#1e1e1e;--bg2:#252526;--line:#3c3c3c;--acc:#007acc;--txt:#ddd;--mut:#999}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--txt);font-family:"Meiryo","MS PGothic",sans-serif;font-size:13px;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px 12px}
+h1{font-size:18px;margin-bottom:4px}
+.sub{color:var(--mut);font-size:12px;margin-bottom:16px;text-align:center}
+#drop{width:100%;max-width:720px;border:2px dashed #555;border-radius:10px;padding:34px 16px;text-align:center;cursor:pointer;background:var(--bg2);transition:.15s}
+#drop.hover{border-color:var(--acc);background:#173247}
+#drop .big{font-size:16px;margin-bottom:6px}
+.opt{width:100%;max-width:720px;margin:10px 0 4px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.opt label{display:flex;gap:5px;align-items:center;cursor:pointer}
+#files{width:100%;max-width:720px;margin-top:8px}
+.item{background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px}
+.item .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.item .nm{flex:1;min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:bold}
+.badge{font-size:11px;padding:2px 8px;border-radius:10px;background:#333;color:var(--mut)}
+.badge.ok{background:#0a5c36;color:#fff}
+.badge.err{background:#6b2222;color:#fff}
+.badge.run{background:var(--acc);color:#fff}
+.bar{height:8px;background:#000;border-radius:4px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.item .meta{font-size:11px;color:var(--mut);margin-top:4px}
+button{background:#3c3c3c;color:#fff;border:1px solid #555;border-radius:4px;padding:5px 12px;cursor:pointer;font-size:12px}
+button:hover{background:#4a4a4a}
+button.primary{background:var(--acc);border-color:var(--acc);font-weight:bold}
+button:disabled{opacity:.4;cursor:default}
+#logWrap{width:100%;max-width:720px;margin-top:14px}
+#log{font-family:Consolas,monospace;font-size:11px;background:#111;border:1px solid var(--line);border-radius:6px;padding:8px;height:130px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;color:#9ad}
+.note{width:100%;max-width:720px;margin-top:14px;font-size:11px;color:var(--mut);line-height:1.7}
+.note b{color:var(--txt)}
+</style>
+</head>
+<body>
+<h1>🎬 MTS → MP4 変換ツール</h1>
+<div class="sub">パナソニックビデオカメラの .mts / .m2ts（AVCHD）を MP4 に変換します。<br>「かんたん動画編集」で読み込めなかった動画を、ここで変換してからお使いください。</div>
+
+<div id="drop">
+ <div class="big">📁 ここにファイルをドロップ / クリックして選択</div>
+ <div class="sub">対応: .mts .m2ts .ts .m2t（複数選択可）</div>
+</div>
+<input type="file" id="fileInput" multiple accept=".mts,.m2ts,.ts,.m2t,video/mp2t" style="display:none">
+
+<div class="opt">
+ <label><input type="checkbox" id="deint"> インターレース解除（1080i素材で動きがガタガタ/縞が出るとき。時間がかかります）</label>
+</div>
+
+<div id="files"></div>
+
+<div id="logWrap"><div class="sub" style="text-align:left;margin:0 0 4px">ログ</div><div id="log"></div></div>
+
+<div class="note">
+ ・変換はすべてブラウザ内で行われ、動画がネットワークに送信されることはありません。<br>
+ ・<b>初回のみ</b>変換エンジン(ffmpeg 約30MB)をダウンロードします。インターネット接続が必要です（2回目以降もページを開くたびに取得します）。<br>
+ ・通常は<b>再エンコードなしの高速変換</b>（画質・解像度そのまま）で、音声はブラウザで再生できる AAC に変換します。<br>
+ ・2GBを超える巨大ファイルはブラウザのメモリ制限で失敗することがあります。その場合は録画を分割してお試しください。
+</div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const CDN_BASES=[
+ {lib:"https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd", core:"https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm"},
+ {lib:"https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd", core:"https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm"}
+];
+const WORKER_CHUNK="814.ffmpeg.js";
+let ffmpeg=null,loadPromise=null;
+
+function logLine(s){
+ const el=$("log");
+ el.textContent+=s+"\n";
+ el.scrollTop=el.scrollHeight;
+}
+function fmtBytes(b){if(b>1073741824)return (b/1073741824).toFixed(2)+" GB";if(b>1048576)return (b/1048576).toFixed(1)+" MB";return Math.round(b/1024)+" KB";}
+
+async function fetchBlobURL(url,mime,onProg){
+ const resp=await fetch(url);
+ if(!resp.ok)throw new Error(url+" → HTTP "+resp.status);
+ if(!onProg||!resp.body){const b=await resp.blob();return URL.createObjectURL(new Blob([b],{type:mime}));}
+ const reader=resp.body.getReader();const chunks=[];let recv=0;
+ for(;;){const r=await reader.read();if(r.done)break;chunks.push(r.value);recv+=r.value.length;onProg(recv);}
+ return URL.createObjectURL(new Blob(chunks,{type:mime}));
+}
+function loadScript(src){
+ return new Promise((res,rej)=>{
+  const s=document.createElement("script");
+  s.src=src;s.onload=res;s.onerror=()=>rej(new Error("script load failed: "+src));
+  document.head.appendChild(s);
+ });
+}
+async function ensureFFmpeg(onStatus){
+ if(ffmpeg)return ffmpeg;
+ if(loadPromise)return loadPromise;
+ loadPromise=(async()=>{
+  let lastErr=null;
+  for(const cdn of CDN_BASES){
+   try{
+    onStatus("エンジンをダウンロード中… (unpkg/jsdelivr)");
+    if(!window.FFmpegWASM){
+     try{await loadScript(cdn.lib+"/ffmpeg.js");}
+     catch(e){throw new Error("本体スクリプト取得失敗: "+e.message);}
+    }
+    const FF=window.FFmpegWASM&&window.FFmpegWASM.FFmpeg;
+    if(!FF)throw new Error("FFmpeg が見つかりません");
+    onStatus("変換コアをダウンロード中… 約30MB（初回のみ・数十秒かかります）");
+    const recv={v:0};
+    const prog=n=>{if(n-recv.v>2097152){recv.v=n;onStatus("変換コアをダウンロード中… "+fmtBytes(n));}};
+    const coreURL=await fetchBlobURL(cdn.core+"/ffmpeg-core.js","text/javascript");
+    const wasmURL=await fetchBlobURL(cdn.core+"/ffmpeg-core.wasm","application/wasm",prog);
+    const workerURL=await fetchBlobURL(cdn.lib+"/"+WORKER_CHUNK,"text/javascript");
+    onStatus("エンジンを起動中…");
+    const f=new FF();
+    f.on("log",({message})=>logLine(message));
+    await f.load({coreURL,wasmURL,classWorkerURL:workerURL});
+    logLine("✔ 変換エンジン起動完了");
+    ffmpeg=f;
+    return f;
+   }catch(e){lastErr=e;logLine("✖ 試行失敗: "+((e&&e.message)||String(e)));}
+  }
+  loadPromise=null;
+  throw new Error("変換エンジンを準備できませんでした（インターネット接続を確認してください）");
+ })();
+ return loadPromise;
+}
+
+function buildArgs(inName,outName,deint){
+ if(deint){
+  return ["-probesize","32M","-analyzeduration","32M","-fflags","+genpts","-i",inName,
+   "-map","0:v:0","-map","0:a:0?",
+   "-c:v","libx264","-preset","veryfast","-crf","21","-vf","yadif=0:-1:0","-pix_fmt","yuv420p",
+   "-c:a","aac","-b:a","192k","-movflags","+faststart",outName];
+ }
+ return ["-probesize","32M","-analyzeduration","32M","-fflags","+genpts","-i",inName,
+  "-map","0:v:0","-map","0:a:0?",
+  "-c:v","copy","-c:a","aac","-b:a","192k",
+  "-avoid_negative_ts","make_zero","-movflags","+faststart",outName];
+}
+function fallbackArgs(inName,outName,deint){
+ return ["-probesize","64M","-analyzeduration","64M","-fflags","+genpts","-i",inName,
+  "-map","0:v:0","-map","0:a:0?",
+  "-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p",
+  ...(deint?["-vf","yadif=0:-1:0"]:[]),
+  "-c:a","aac","-b:a","192k","-movflags","+faststart",outName];
+}
+
+let running=false;
+async function convertOne(item,deint){
+ const f=item.file;
+ const ext=(f.name.match(/\.([^.]+)$/)||[,"mts"])[1].toLowerCase();
+ const inName="input."+ext, outName="output.mp4";
+ const base=f.name.replace(/\.[^.]+$/,"")||"video";
+ item.setStatus("run","準備中");item.setPct(0,"読み込み中…");
+ if(f.size>1.6e9)logLine("⚠ 大きいファイル("+fmtBytes(f.size)+")です。メモリ不足で失敗する場合があります。");
+ const buf=new Uint8Array(await f.arrayBuffer());
+ const ff=await ensureFFmpeg(s=>item.setStatus("run",s));
+ const prog=({progress})=>{
+  if(progress>0&&progress<=1.01)item.setPct(Math.min(progress,0.99)*100,null);
+ };
+ ff.on("progress",prog);
+ try{
+  await ff.writeFile(inName,buf);
+  let code=-1;
+  try{
+   item.setStatus("run","変換中（高速モード）");item.setPct(0.01*100,null);
+   code=await ff.exec(buildArgs(inName,outName,deint));
+  }catch(e){logLine("✖ exec 例外: "+(e&&e.message||e));code=-1;}
+  let data=null;
+  if(code===0){
+   try{data=await ff.readFile(outName);}catch(_){data=null;}
+   if(data&&data.length<1024)data=null;
+  }
+  if(!data){
+   logLine("… 高速変換に失敗/出力が空。再エンコードで再試行します（時間がかかります）");
+   try{await ff.deleteFile(outName);}catch(_){}
+   item.setStatus("run","変換中（再エンコード・時間がかかります）");item.setPct(0,null);
+   code=await ff.exec(fallbackArgs(inName,outName,deint));
+   data=code===0?await ff.readFile(outName):null;
+   if(data&&data.length<1024)data=null;
+  }
+  if(!data)throw new Error("変換に失敗しました（ファイルが壊れているか、対応外のコーデックの可能性）");
+  item.setPct(100,"完了");
+  item.setStatus("ok","完了");
+  item.setDownload(new Blob([data],{type:"video/mp4"}),base+".mp4");
+  logLine("✔ "+f.name+" → "+base+".mp4 ("+fmtBytes(data.length)+")");
+ }catch(e){
+  const msg=(e&&e.message)||String(e);
+  item.setStatus("err","失敗");
+  item.setPct(0,msg);
+  logLine("✖ "+f.name+": "+msg);
+ }finally{
+  try{ff.off&&ff.off("progress",prog);}catch(_){}
+  for(const n of [inName,outName]){try{await ff.deleteFile(n);}catch(_){}}
+ }
+}
+async function runQueue(files){
+ if(running)return;running=true;
+ try{
+  for(const item of files)await convertOne(item,$("deint").checked);
+ }finally{running=false;}
+}
+
+/* UI */
+function makeItem(file){
+ const d=document.createElement("div");d.className="item";
+ d.innerHTML=`<div class="top"><span class="nm"></span><span class="badge">待機</span><span class="meta"></span></div><div class="bar"><i></i></div>`;
+ d.querySelector(".nm").textContent=file.name;
+ const badge=d.querySelector(".badge"),barI=d.querySelector(".bar i"),meta=d.querySelector(".meta");
+ const item={
+  file,
+  setStatus(cls,text){badge.className="badge "+cls;badge.textContent=text;},
+  setPct(p,msg){barI.style.width=p+"%";if(msg!==null&&msg!==undefined)meta.textContent=msg+(p>0&&p<100?" ("+p.toFixed(0)+"%)":"");},
+  setDownload(blob,name){
+   const a=document.createElement("a");
+   a.href=URL.createObjectURL(blob);a.download=name;
+   a.textContent="⬇ 保存 ("+name+")";
+   a.style.marginTop="6px";a.style.display="inline-block";
+   a.onclick=()=>setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+   d.appendChild(document.createElement("br"));d.appendChild(a);
+   a.click();
+  }
+ };
+ meta.textContent=fmtBytes(file.size);
+ $("files").appendChild(d);
+ return item;
+}
+function addFiles(list){
+ const items=[...list].map(f=>makeItem(f));
+ if(items.length)runQueue(items);
+}
+$("drop").onclick=()=>$("fileInput").click();
+$("fileInput").onchange=e=>{addFiles(e.target.files);e.target.value="";};
+["dragover","dragenter"].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$("drop").classList.add("hover");}));
+["dragleave","drop"].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$("drop").classList.remove("hover");}));
+document.addEventListener("drop",e=>{e.preventDefault();if(e.dataTransfer&&e.dataTransfer.files.length)addFiles(e.dataTransfer.files);});
+
+/* 動作テスト (?selftest=1): サンプルMTSを生成→変換して一連の流れを確認 */
+async function selfTest(){
+ try{
+  logLine("=== 動作テスト開始 ===");
+  const ff=await ensureFFmpeg(s=>logLine(s));
+  let enc="aac";
+  try{
+   const c1=await ff.exec(["-f","lavfi","-i","testsrc2=size=320x240:rate=30000/1001","-f","lavfi","-i","sine=frequency=880:sample_rate=48000","-t","3","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","ac3","-b:a","128k","-f","mpegts","sample.mts"]);
+   if(c1!==0)throw new Error("ts生成(ac3)失敗");
+   enc="ac3";
+  }catch(e){logLine("… AC-3で生成できず AAC で再試行: "+e.message);
+   const c2=await ff.exec(["-f","lavfi","-i","testsrc2=size=320x240:rate=30000/1001","-f","lavfi","-i","sine=frequency=880:sample_rate=48000","-t","3","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-f","mpegts","sample.mts"]);
+   if(c2!==0)throw new Error("サンプルTS生成に失敗");enc="aac-ts";}
+  const sz=(await ff.readFile("sample.mts")).length;
+  logLine("サンプルMTS生成OK ("+fmtBytes(sz)+", 音声:"+enc+")");
+  const code=await ff.exec(buildArgs("sample.mts","selftest.mp4",false));
+  const data=await ff.readFile("selftest.mp4");
+  const head=new TextDecoder().decode(data.slice(4,8));
+  if(code!==0||data.length<1024||head!=="ftyp")throw new Error("出力検査NG (head="+head+")");
+  logLine("=== SELFTEST OK: MTS→MP4 変換成功 ("+fmtBytes(data.length)+") ===");
+  itemSelfTest=new Blob([data],{type:"video/mp4"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(itemSelfTest);a.download="selftest.mp4";a.textContent="⬇ テスト結果を保存";$("files").appendChild(a);
+ }catch(e){
+  logLine("=== SELFTEST NG: "+e.message+" ===");
+ }
+}
+let itemSelfTest=null;
+if(location.search.includes("selftest=1"))selfTest();
+</script>
+</body>
+</html>

@@ -101,7 +101,7 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
 <main>
   <div id="bin">
     <h3>📦 素材ビン（開いた動画）</h3>
-    <div id="sourceList"><div class="mini" style="padding:8px">「動画を開く」でmp4・mov・wmv・mts等を追加。<br>クリック→下のタイムライン末尾に追加されます。<br>ドラッグ＆ドロップも可。</div></div>
+    <div id="sourceList"><div class="mini" style="padding:8px">「動画を開く」でmp4・mov・wmv等を追加（mts/m2tsは自動でMP4変換）。<br>クリック→下のタイムライン末尾に追加されます。<br>ドラッグ＆ドロップも可。</div></div>
   </div>
 
   <div id="previewWrap">
@@ -147,7 +147,7 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
     <div id="playhead"></div>
   </div></div>
 </div>
-<div id="help">使い方：①動画を開く→素材をクリックでV1に追加 ②<kbd>S</kbd>でカット・ドラッグで移動・端ドラッグで長さ調整 ③文字は「文字を追加」 ④逆再生・フェード・音ON/OFFは右のプロパティ ⑤MP4出力。すべてオフライン動作（ネット不要）。MP4記録に対応していないブラウザではWebMになります（Chrome/Edge最新推奨）。</div>
+<div id="help">使い方：①動画を開く→素材をクリックでV1に追加 ②<kbd>S</kbd>でカット・ドラッグで移動・端ドラッグで長さ調整 ③文字は「文字を追加」 ④逆再生・フェード・音ON/OFFは右のプロパティ ⑤MP4出力。通常の動画はオフライン動作（ネット不要）。mts/m2tsは初回のみネットで変換エンジンを取得し、自動でMP4に変換して読み込みます。MP4記録に対応していないブラウザではWebMになります（Chrome/Edge最新推奨）。</div>
 <div id="hiddenVids" style="position:fixed;right:4px;bottom:4px;width:6px;height:6px;opacity:0.05;pointer-events:none"></div>
 
 <script>
@@ -177,22 +177,125 @@ function addFiles(files){
  for(const f of files){
   const isVid=f.type.startsWith("video")||/\.(mp4|m4v|webm|mov|wmv|mts|m2ts|avi|mkv|flv|mpg|mpeg|3gp|ts)$/i.test(f.name);
   if(!isVid)continue;
+  if(/\.(mts|m2ts|m2t|ts)$/i.test(f.name)){addMtsFile(f);continue;}
   const url=URL.createObjectURL(f);
   const el=document.createElement("video");
   el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
   const s={id:"s"+Date.now()+"_"+Math.floor(Math.random()*1e5),name:f.name,url,el,duration:0,width:0,height:0,error:""};
   el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;renderBin();};
-  el.onerror=()=>{s.error="この形式は再生できません（コーデック未対応の可能性）。MP4(H.264)に変換してお試しください。";renderBin();};
+  el.onerror=()=>{s.error="この形式は再生できません（コーデック未対応の可能性）。MTS/M2TSの場合は同フォルダの mts2mp4.html でMP4に変換してください。";renderBin();};
   document.getElementById("hiddenVids").appendChild(el);
   state.sources.push(s);
  }
  renderBin();
 }
+/* ========== MTS/M2TS 自動変換（ffmpeg.wasm / 初回のみネット必要） ========== */
+const MTS_CDN=[
+ {lib:"https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd", core:"https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm"},
+ {lib:"https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd", core:"https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm"}
+];
+let mtsFF=null,mtsLoadP=null,mtsQueue=Promise.resolve();
+async function mtsFetchBlobURL(url,mime,onProg){
+ const resp=await fetch(url);if(!resp.ok)throw new Error("HTTP "+resp.status);
+ if(!onProg||!resp.body){const b=await resp.blob();return URL.createObjectURL(new Blob([b],{type:mime}));}
+ const rd=resp.body.getReader(),chunks=[];let recv=0;
+ for(;;){const r=await rd.read();if(r.done)break;chunks.push(r.value);recv+=r.value.length;onProg(recv);}
+ return URL.createObjectURL(new Blob(chunks,{type:mime}));
+}
+function mtsLoadScript(src){
+ return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("script load failed"));document.head.appendChild(s);});
+}
+function ensureMtsFF(onStatus){
+ if(mtsFF)return Promise.resolve(mtsFF);
+ if(mtsLoadP)return mtsLoadP;
+ mtsLoadP=(async()=>{
+  let lastErr=null;
+  for(const cdn of MTS_CDN){
+   try{
+    onStatus&&onStatus("変換エンジンを準備中…（初回のみネット必要）");
+    if(!window.FFmpegWASM)await mtsLoadScript(cdn.lib+"/ffmpeg.js");
+    const FF=window.FFmpegWASM&&window.FFmpegWASM.FFmpeg;if(!FF)throw new Error("FFmpeg not found");
+    onStatus&&onStatus("変換エンジンをダウンロード中… 約30MB（初回のみ）");
+    const recv={v:0};
+    const prog=n=>{if(n-recv.v>4194304){recv.v=n;onStatus&&onStatus("変換エンジンをダウンロード中… "+(n/1048576).toFixed(1)+"MB / 約30MB");}};
+    const coreURL=await mtsFetchBlobURL(cdn.core+"/ffmpeg-core.js","text/javascript");
+    const wasmURL=await mtsFetchBlobURL(cdn.core+"/ffmpeg-core.wasm","application/wasm",prog);
+    const workerURL=await mtsFetchBlobURL(cdn.lib+"/814.ffmpeg.js","text/javascript");
+    onStatus&&onStatus("変換エンジンを起動中…");
+    const f=new FF();
+    await f.load({coreURL,wasmURL,classWorkerURL:workerURL});
+    mtsFF=f;return f;
+   }catch(e){lastErr=e;}
+  }
+  mtsLoadP=null;throw new Error("変換エンジンを準備できません（ネット接続を確認してください）");
+ })();
+ return mtsLoadP;
+}
+async function mtsToMp4(file,onStatus){
+ const ff=await ensureMtsFF(onStatus);
+ const inName="mts_in.mts",outName="mts_out.mp4";
+ onStatus&&onStatus("MTSを読み込み中…");
+ await ff.writeFile(inName,new Uint8Array(await file.arrayBuffer()));
+ const h=({progress})=>{if(progress>0&&progress<=1.01)onStatus&&onStatus("MTS→MP4変換中… "+Math.round(Math.min(progress,0.99)*100)+"%");};
+ ff.on("progress",h);
+ let code=-1,data=null;
+ try{
+  try{
+   onStatus&&onStatus("MTS→MP4変換中…（高速モード）");
+   code=await ff.exec(["-probesize","32M","-analyzeduration","32M","-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c:v","copy","-c:a","aac","-b:a","192k","-avoid_negative_ts","make_zero","-movflags","+faststart",outName]);
+  }catch(_){code=-1;}
+  if(code===0){try{data=await ff.readFile(outName);}catch(_){data=null;}if(data&&data.length<1024)data=null;}
+  if(!data){
+   try{await ff.deleteFile(outName);}catch(_){}
+   onStatus&&onStatus("MTS→MP4変換中…（再エンコード・時間がかかります）");
+   try{
+    code=await ff.exec(["-probesize","64M","-analyzeduration","64M","-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart",outName]);
+    if(code===0)data=await ff.readFile(outName);
+   }catch(_){data=null;}
+   if(data&&data.length<1024)data=null;
+  }
+ }finally{
+  try{ff.off&&ff.off("progress",h);}catch(_){}
+  for(const n of [inName,outName]){try{await ff.deleteFile(n);}catch(_){}}
+ }
+ if(!data)throw new Error("変換に失敗（ファイル破損/対応外コーデックの可能性）");
+ return new Blob([data],{type:"video/mp4"});
+}
+function addMtsFile(f){
+ const id="s"+Date.now()+"_"+Math.floor(Math.random()*1e5);
+ const s={id,name:f.name,url:"",el:null,duration:0,width:0,height:0,error:"",convMsg:"MTS→MP4変換の順番待ち…"};
+ state.sources.push(s);
+ mtsQueue=mtsQueue.then(async()=>{
+  const setMsg=m=>{s.convMsg=m;const el=document.getElementById("convstat_"+s.id);if(el)el.textContent="⏳ "+m;};
+  try{
+   setMsg("MTS→MP4変換中…");
+   const blob=await mtsToMp4(f,m=>setMsg(m));
+   const url=URL.createObjectURL(blob);
+   const el=document.createElement("video");
+   el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
+   s.url=url;s.el=el;s.convMsg="";
+   el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;renderBin();};
+   el.onerror=()=>{s.error="変換後のMP4も再生できませんでした。";renderBin();};
+   document.getElementById("hiddenVids").appendChild(el);
+   renderBin();
+  }catch(e){
+   s.convMsg="";
+   s.error="MTS→MP4変換に失敗（"+((e&&e.message)||e)+"）。ネット接続を確認するか、同梱の mts2mp4.html もお試しください。";
+   renderBin();
+  }
+ });
+ renderBin();
+}
 function renderBin(){
  const box=$("sourceList");box.innerHTML="";
- if(!state.sources.length){box.innerHTML='<div class="mini" style="padding:8px">「動画を開く」でmp4・mov・wmv・mts等を追加。<br>クリック→下のタイムライン末尾に追加されます。</div>';return;}
+ if(!state.sources.length){box.innerHTML='<div class="mini" style="padding:8px">「動画を開く」でmp4・mov・wmv等を追加（mts/m2tsは自動でMP4変換）。<br>クリック→下のタイムライン末尾に追加されます。</div>';return;}
  for(const s of state.sources){
   const d=document.createElement("div");d.className="src";d.title="「追加」でタイムライン末尾に追加。サムネはそのまま試し再生できます";
+  if(s.convMsg){
+   d.title="MTS/M2TSは自動でMP4に変換してから読み込みます（初回のみネット必要）";
+   d.innerHTML=`<div class="nm">${s.name}</div><div class="du" id="convstat_${s.id}" style="white-space:normal">⏳ ${s.convMsg}</div>`;
+   box.appendChild(d);continue;
+  }
   d.innerHTML=`<video src="${s.url}" muted playsinline preload="metadata" controls></video><div class="nm">${s.name}</div><div class="du">${s.error?("⚠ "+s.error):(s.duration?fmt(s.duration):"読込中…")+(s.width?(" ・ "+s.width+"x"+s.height):"")}</div>`;
   const vd=d.querySelector("video");vd.onclick=e=>e.stopPropagation();
   const btn=document.createElement("button");btn.textContent="➕ タイムラインに追加";btn.style.width="100%";btn.style.marginTop="4px";
