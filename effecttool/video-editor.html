@@ -31,9 +31,8 @@ main{flex:1;display:flex;min-height:0}
 .src video{width:100%;border-radius:3px;background:#000;max-height:90px}
 #previewWrap{flex:1;display:flex;flex-direction:column;min-width:0;background:#111}
 #pv{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;position:relative;background:#000;overflow:hidden}
-#monitor{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;background:#000}
-#monitorV2{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;background:transparent}
-#canvas{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;background:transparent}
+.mon{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;background:transparent}
+#canvas{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;background:transparent;z-index:50}
 #transport{background:var(--bg2);border-top:1px solid var(--line);padding:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #timeLabel{font-family:monospace;font-size:14px;background:#000;padding:4px 10px;border-radius:4px;min-width:150px;text-align:center}
 #props{width:250px;background:var(--bg2);border-left:1px solid var(--line);overflow-y:auto;min-height:0}
@@ -69,6 +68,9 @@ main{flex:1;display:flex;min-height:0}
 kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-size:11px}
 .mini{font-size:11px;color:var(--mut)}
 .toggle.on{background:#0a5c36;border-color:#0a5c36}
+#pv{min-height:90px}
+@media (max-height:720px){#timeline{height:200px}}
+@media (max-width:1000px){#bin{width:150px}#props{width:210px}}
 </style>
 </head>
 <body>
@@ -105,7 +107,7 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
   </div>
 
   <div id="previewWrap">
-    <div id="pv"><video id="monitor" playsinline preload="auto"></video><video id="monitorV2" playsinline preload="auto"></video><canvas id="canvas" width="1280" height="720"></canvas></div>
+    <div id="pv"><canvas id="canvas" width="1280" height="720"></canvas></div>
     <div id="transport">
       <button id="btnPlay">▶ 再生</button>
       <button id="btnStop">⏹ 停止</button>
@@ -136,14 +138,14 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
     <button id="btnUndo" title="元に戻す (Ctrl+Z)">↩ 戻す</button>
     <div class="sep"></div>
     <span class="mini">ズーム:</span><input type="range" id="zoom" min="20" max="220" value="60" style="width:100px">
+    <span class="mini" id="zoomInfo" title="1画面に表示される時間のめやす"></span>
     <button id="btnSnap" class="toggle on" title="スナップ吸着">🧲</button>
+    <button id="btnAddLayerTop" title="映像レイヤーを一番上に追加">＋レイヤー(上)</button>
+    <button id="btnAddLayerBottom" title="映像レイヤーを一番下に追加">＋レイヤー(下)</button>
     <span class="mini" id="tlInfo"></span>
   </div>
   <div id="tlScroll"><div id="tlInner">
     <div id="ruler"></div>
-    <div class="track" data-track="v2" style="height:64px"><div class="trackHead">🎞 V2<button data-mute="v2">🔊</button><button data-hide="v2" title="表示/非表示">👁</button></div><div class="trackLane"></div></div>
-    <div class="track" data-track="v1" style="height:64px"><div class="trackHead">🎞 V1<button data-mute="v1">🔊</button><button data-hide="v1" title="表示/非表示">👁</button></div><div class="trackLane"></div></div>
-    <div class="track" data-track="txt" style="height:56px"><div class="trackHead">🔤 T1文字<button data-mute="txt">🔊</button><button data-hide="txt" title="表示/非表示">👁</button></div><div class="trackLane"></div></div>
     <div id="playhead"></div>
   </div></div>
 </div>
@@ -153,11 +155,12 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
 <script>
 "use strict";
 /* ========== 状態 ========== */
-const TRACKS=["v2","v1","txt"];
-let uidC=1;
+let uidC=1,nextTrackNum=3;
 const state={sources:[],clips:[],playhead:0,playing:false,playDir:1,loop:false,
  selectedUid:null,clipboard:null,pxPerSec:60,snap:true,masterMuted:false,
- trackMuted:{v2:false,v1:false,txt:false},trackHidden:{v2:false,v1:false,txt:false},undo:[],exporting:false,expCancel:false};
+ videoTracks:["v1","v2"],
+ trackMuted:{v1:false,v2:false,txt:false},trackHidden:{v1:false,v2:false,txt:false},undo:[],exporting:false,expCancel:false};
+const lbl=id=>id==="txt"?"T1":("V"+(state.videoTracks.indexOf(id)+1));
 const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -360,20 +363,84 @@ document.addEventListener("keydown",e=>{
  else if((e.ctrlKey||e.metaKey)&&e.key==="z"){e.preventDefault();doUndo();}
 });
 $("zoom").oninput=e=>{state.pxPerSec=+e.target.value;renderTimeline();};
+function updateZoomInfo(){
+ const el=$("zoomInfo");if(!el)return;
+ const z=$("zoom"),v=+z.value;
+ if(v>=+z.max){
+  el.textContent="0.1秒単位で編集する";
+  el.style.color="#ffd700";
+  return;
+ }
+ const w=Math.max(120,($("tlScroll").clientWidth||600)-110);
+ const sec=w/state.pxPerSec;
+ const n=sec>=10?Math.round(sec):+sec.toFixed(1);
+ el.textContent=`約${n}秒ずつ表示`;
+ el.style.color="";
+}
+addEventListener("resize",updateZoomInfo);
 $("btnSnap").onclick=e=>{state.snap=!state.snap;e.target.classList.toggle("on",state.snap);};
-document.querySelectorAll("[data-mute]").forEach(b=>b.onclick=()=>{
- const t=b.dataset.mute;state.trackMuted[t]=!state.trackMuted[t];
- b.textContent=state.trackMuted[t]?"🔇":"🔊";pauseAllHidden();
+$("tlInner").addEventListener("click",e=>{
+ const mb=e.target.closest("button[data-mute]");
+ if(mb){const t=mb.dataset.mute;state.trackMuted[t]=!state.trackMuted[t];mb.textContent=state.trackMuted[t]?"🔇":"🔊";pauseAllHidden();return;}
+ const hb=e.target.closest("button[data-hide]");
+ if(hb){const t=hb.dataset.hide;state.trackHidden[t]=!state.trackHidden[t];hb.textContent=state.trackHidden[t]?"🚫":"👁";const row=document.querySelector(`.track[data-track="${t}"]`);if(row)row.style.opacity=state.trackHidden[t]?0.45:1;driveMonitor();return;}
+ const rb=e.target.closest("button[data-rmtrack]");
+ if(rb){removeTrack(rb.dataset.rmtrack);return;}
 });
-document.querySelectorAll("[data-hide]").forEach(b=>b.onclick=()=>{
- const t=b.dataset.hide;state.trackHidden[t]=!state.trackHidden[t];
- b.textContent=state.trackHidden[t]?"🚫":"👁";
- document.querySelector(`.track[data-track="${t}"]`).style.opacity=state.trackHidden[t]?0.45:1;
-});
+function addLayer(atTop){
+ const id="v"+nextTrackNum++;
+ if(atTop)state.videoTracks.push(id);else state.videoTracks.unshift(id);
+ state.trackMuted[id]=false;state.trackHidden[id]=false;
+ ensureMonitors();renderAll();
+}
+$("btnAddLayerTop").onclick=()=>addLayer(true);
+$("btnAddLayerBottom").onclick=()=>addLayer(false);
+function removeTrack(id){
+ if(state.videoTracks.length<=1){alert("映像レイヤーは最低1つ必要です。");return;}
+ if(state.clips.some(c=>c.track===id)){alert("このレイヤーにクリップがあります。先にクリップを移動するか削除してください。");return;}
+ state.videoTracks=state.videoTracks.filter(t=>t!==id);
+ delete state.trackMuted[id];delete state.trackHidden[id];
+ ensureMonitors();renderAll();
+}
 
 /* ========== タイムライン描画 ========== */
 const tlInner=$("tlInner"),ruler=$("ruler"),playheadEl=$("playhead");
-function renderAll(){renderTimeline();renderProps();updateTime();}
+function ensureTrackRows(){
+ const frag=document.createDocumentFragment();
+ for(const id of [...state.videoTracks].reverse()){
+  const row=document.createElement("div");
+  row.className="track";row.dataset.track=id;row.style.height="64px";
+  row.style.opacity=state.trackHidden[id]?0.45:1;
+  const rm=state.videoTracks.length>1?`<button data-rmtrack="${id}" title="このレイヤーを削除">✕</button>`:"";
+  row.innerHTML=`<div class="trackHead">🎞 ${lbl(id)}<button data-mute="${id}" title="音ON/OFF">${state.trackMuted[id]?"🔇":"🔊"}</button><button data-hide="${id}" title="表示/非表示">${state.trackHidden[id]?"🚫":"👁"}</button>${rm}</div><div class="trackLane"></div>`;
+  frag.appendChild(row);
+ }
+ const row=document.createElement("div");
+ row.className="track";row.dataset.track="txt";row.style.height="56px";
+ row.style.opacity=state.trackHidden.txt?0.45:1;
+ row.innerHTML=`<div class="trackHead">🔤 T1文字<button data-mute="txt" title="音ON/OFF">${state.trackMuted.txt?"🔇":"🔊"}</button><button data-hide="txt" title="表示/非表示">${state.trackHidden.txt?"🚫":"👁"}</button></div><div class="trackLane"></div>`;
+ frag.appendChild(row);
+ tlInner.querySelectorAll(".track").forEach(n=>n.remove());
+ tlInner.insertBefore(frag,playheadEl);
+}
+const monEls={};
+function ensureMonitors(){
+ const pv=$("pv"),cv=$("canvas");
+ for(const t of state.videoTracks){
+  let el=monEls[t];
+  if(!el){
+   el=document.createElement("video");el.className="mon";el.dataset.track=t;el.playsInline=true;el.preload="auto";
+   pv.insertBefore(el,cv);monEls[t]=el;
+  }
+  el.style.zIndex=String(1+state.videoTracks.indexOf(t));
+ }
+ for(const t of Object.keys(monEls)){
+  if(!state.videoTracks.includes(t)){try{monEls[t].remove();}catch(_){} delete monEls[t];}
+ }
+ if(monMix)ensurePreviewAudio();
+}
+function allMonitors(){return state.videoTracks.map(t=>monEls[t]).filter(Boolean);}
+function renderAll(){ensureTrackRows();ensureMonitors();renderTimeline();renderProps();updateTime();driveMonitor();}
 function renderTimeline(){
  document.querySelectorAll(".track").forEach(tr=>{
   const lane=tr.querySelector(".trackLane");lane.querySelectorAll(".clip").forEach(n=>n.remove());
@@ -401,6 +468,7 @@ function renderTimeline(){
  }
  positionPlayhead();
  $("tlInfo").textContent=`全長 ${fmt(tlDur())} / クリップ${state.clips.length}個`;
+ updateZoomInfo();
 }
 function positionPlayhead(){playheadEl.style.left=(110+state.playhead*state.pxPerSec)+"px";}
 ruler.onpointerdown=e=>{
@@ -439,7 +507,7 @@ function clipPointer(e,c,el){
    // 縦ドラッグでレイヤー変更
    const lanes=[...document.querySelectorAll(".track")];
    for(const t of lanes){const r=t.getBoundingClientRect();if(ev.clientY>r.top&&ev.clientY<r.bottom){const nt=t.dataset.track;
-    if(c.kind==="video"&&(nt==="v1"||nt==="v2"))c.track=nt; if(c.kind==="text"&&nt==="txt")c.track=nt;}}
+    if(c.kind==="video"&&state.videoTracks.includes(nt))c.track=nt; if(c.kind==="text"&&nt==="txt")c.track=nt;}}
   }else if(mode==="R"){
    c.duration=clamp(orig.duration+dx,0.2,c.kind==="video"&&!c.reversed?(srcOf(c)?srcOf(c).duration-c.offset:99):99);
    if(c.kind==="video"&&c.reversed){/* 右端は固定せず伸ばす */ }
@@ -483,12 +551,12 @@ function renderVideoProps(b,c){
   ${numRow("音量",0,1,0.05,c.volume)}
   ${numRow("フェードイン（秒）",0,5,0.1,c.fadeIn)}
   ${numRow("フェードアウト（秒）",0,5,0.1,c.fadeOut)}
-  ${numRow("不透明度（V2重ね用）",0,1,0.05,c.opacity)}
+  ${numRow("不透明度（重ね用）",0,1,0.05,c.opacity)}
   <label>フェードの種類</label><div class="row"><select id="pFadeStyle"><option value="alpha">透過（下が透ける）</option><option value="black">ブラック</option></select></div>
   ${numRow("大きさ",0.2,2,0.05,c.scale)}
   ${numRow("横位置 -1～1",-1,1,0.05,c.posX)}
   ${numRow("縦位置 -1～1",-1,1,0.05,c.posY)}
-  <label>レイヤー</label><div class="row"><select id="pTrack"><option value="v1">V1 主</option><option value="v2">V2 重ね</option></select></div>
+  <label>レイヤー</label><div class="row"><select id="pTrack">${state.videoTracks.slice().reverse().map(id=>`<option value="${id}">${lbl(id)}${id===state.videoTracks[state.videoTracks.length-1]?"（最前面）":id===state.videoTracks[0]?"（最背面）":""}</option>`).join("")}</select></div>
  </div>`;
  $("pRev").onclick=()=>{pushUndo();c.reversed=!c.reversed;renderAll();};
  $("pMute").onclick=()=>{pushUndo();c.muted=!c.muted;renderAll();pauseAllHidden();};
@@ -564,7 +632,7 @@ $("btnMuteAll").onclick=e=>{state.masterMuted=!state.masterMuted;e.target.classL
 $("playSpeed").onchange=()=>{};
 $("btnFix").onclick=()=>{
  monKey="";resetPlayBlock();
- for(const el of [monitor,monitorV2]){try{el.removeAttribute("src");el.load();}catch(_){} el._key="";el._rq=null;}
+ for(const el of allMonitors()){try{el.removeAttribute("src");el.load();}catch(_){} el._key="";el._rq=null;}
  driveMonitor();renderAll();
  alert("モニターをリセットしました。再生してみてください。");
 };
@@ -574,9 +642,11 @@ function updateDbg(){
  const el=$("dbg");if(!el)return;
  const act=activeAt(state.playhead).filter(c=>c.kind==="video");
  if(!act.length){el.textContent="";return;}
- const c=act[act.length-1],s=srcOf(c);
- if(!s||!s.el){el.textContent="素材なし";return;}
- el.textContent=`V1:${monitor.readyState}/4 ${monitor.paused?"停止":"再生"}${monitor.error?(" E"+monitor.error.code):""} V2:${monitorV2.readyState}/4 ${monitorV2.paused?"停止":"再生"}${monitorV2.error?(" E"+monitorV2.error.code):""}`;
+ const actT=new Set(act.map(c=>c.track));
+ el.textContent=state.videoTracks.filter(id=>actT.has(id)).map(id=>{
+  const m=monEls[id];if(!m)return "";
+  return `${lbl(id)}:${m.readyState}/4${m.error?"!":""}`;
+ }).filter(Boolean).join(" ");
 }
 function togglePlay(){
  if(!state.clips.length){alert("先に動画を追加してください");return;}
@@ -601,17 +671,17 @@ function sourceTime(c,t){
  return c.offset+c.duration-local;
 }
 /* プレビュー再生の同期: 再生中は毎フレーム呼び出し。新しく範囲に入ったクリップも必ず再生開始する */
-function topRank(c){return c.track==="v2"?2:c.track==="v1"?1:0;}
+function topRank(c){return state.videoTracks.indexOf(c.track);}
 function resetPlayBlock(){for(const s of state.sources){s._blockCount=0;s._mutedFallback=false;}}
 function audible(c){return c.kind==="video"&&!c.reversed&&!c.muted&&!state.masterMuted&&!state.trackMuted[c.track];}
-function pauseAllHidden(){for(const s of state.sources){try{s.el.pause();}catch(_){}} try{monitor.pause();}catch(_){} if(state.playing)driveMonitor();}
+function pauseAllHidden(){for(const s of state.sources){try{s.el.pause();}catch(_){}} for(const el of allMonitors()){try{el.pause();}catch(_){}} if(state.playing)driveMonitor();}
 function syncStart(){seekAll();driveMonitor();}
 function syncPlayback(){driveMonitor();}
 function seekAll(){driveMonitor();}
 function drawComposite(W,H,t){
  ctx.clearRect(0,0,W,H);
- // 映像本体はV1/V2モニター(video)が直接表示。canvasはブラックフェード覆い＋文字専用。
- for(const track of ["v1","v2"]){
+ // 映像本体は各レイヤーのモニター(video)が直接表示。canvasはブラックフェード覆い＋文字専用。
+ for(const track of state.videoTracks){
   const c=topClipOnTrack(t,track);
   if(!c)continue;
   const sh=blackShade(c,t);
@@ -646,9 +716,7 @@ function drawText(c,W,H,alpha){
  }
  ctx.restore();
 }
-/* ========== 中央モニター駆動 ========== */
-const monitor=document.getElementById("monitor");
-const monitorV2=document.getElementById("monitorV2");
+/* ========== 中央モニター駆動（レイヤー可変） ========== */
 let monKey="";
 function topVideoClip(t){
  const v=activeAt(t).filter(c=>c.kind==="video"&&!state.trackHidden[c.track]);
@@ -663,7 +731,7 @@ function ensurePreviewAudio(){
   if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   if(audioCtx.state==="suspended")audioCtx.resume();
   if(!monMix){monMix=audioCtx.createGain();monMix.gain.value=1;monMix.connect(audioCtx.destination);}
-  for(const el of [monitor,monitorV2]){
+  for(const el of allMonitors()){
    if(!el._src){el._src=audioCtx.createMediaElementSource(el);el._gain=audioCtx.createGain();el._gain.gain.value=1;el._src.connect(el._gain);el._gain.connect(monMix);}
   }
  }catch(_){}
@@ -699,7 +767,7 @@ function stepSeek(el,st){
 }
 function waitSeekReady(){
  return new Promise(res=>{
-  const els=[monitor,monitorV2];
+  const els=allMonitors();
   const t0=performance.now();
   const chk=()=>{
    const ok=els.every(e=>!e._pendSeek);
@@ -711,15 +779,15 @@ function waitSeekReady(){
 }
 function applyLayerAudio(){
  const t=state.playhead;
- const c1=topClipOnTrack(t,"v1"),c2=topClipOnTrack(t,"v2");
- const g1=(c1&&!c1.reversed&&monAudible(c1))?clipFadeGain(c1,t):0;
- const g2=(c2&&!c2.reversed&&monAudible(c2))?clipFadeGain(c2,t):0;
- if(monMix){
-  try{monitor.muted=false;monitor.volume=1;monitor._gain.gain.value=g1;}catch(_){}
-  try{monitorV2.muted=false;monitorV2.volume=1;monitorV2._gain.gain.value=g2;}catch(_){}
- }else{
-  try{monitor.muted=(g1===0);monitor.volume=g1;}catch(_){}
-  try{monitorV2.muted=(g2===0);monitorV2.volume=g2;}catch(_){}
+ for(const id of state.videoTracks){
+  const el=monEls[id];if(!el)continue;
+  const c=topClipOnTrack(t,id);
+  const g=(c&&!c.reversed&&monAudible(c))?clipFadeGain(c,t):0;
+  if(monMix){
+   try{el.muted=false;el.volume=1;el._gain.gain.value=g;}catch(_){}
+  }else{
+   try{el.muted=(g===0);el.volume=g;}catch(_){}
+  }
  }
 }
 function driveLayer(el,track){
@@ -750,8 +818,7 @@ function driveLayer(el,track){
  }
 }
 function driveMonitor(){
- driveLayer(monitor,"v1");
- driveLayer(monitorV2,"v2");
+ for(const id of state.videoTracks)driveLayer(monEls[id],id);
  applyLayerAudio();
 }
 function drawLayerFrame(el,c,W,H,t){
@@ -767,13 +834,13 @@ function drawLayerFrame(el,c,W,H,t){
 }
 function drawExportFrame(W,H,t){
  ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
- const c1=topClipOnTrack(t,"v1"),c2=topClipOnTrack(t,"v2");
- drawLayerFrame(monitor,c1,W,H,t);
- drawLayerFrame(monitorV2,c2,W,H,t);
- for(const c of [c1,c2]){
-  if(!c)continue;
-  const sh=blackShade(c,t);
-  if(sh>0){ctx.fillStyle=`rgba(0,0,0,${sh})`;ctx.fillRect(0,0,W,H);}
+ for(const id of state.videoTracks){
+  const c=topClipOnTrack(t,id);
+  drawLayerFrame(monEls[id],c,W,H,t);
+  if(c){
+   const sh=blackShade(c,t);
+   if(sh>0){ctx.fillStyle=`rgba(0,0,0,${sh})`;ctx.fillRect(0,0,W,H);}
+  }
  }
  const txts=activeAt(t).filter(x=>x.kind==="text"&&!state.trackHidden.txt);
  for(const x of txts){const a=clipAlpha(x,t);if(a>0)drawText(x,W,H,a);}
@@ -838,7 +905,7 @@ async function doExport(){
  try{
   if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
   if(audioCtx.state==="suspended")await audioCtx.resume();
-  if(!monMix)ensurePreviewAudio();
+  ensurePreviewAudio();
   dest=audioCtx.createMediaStreamDestination();
   if(monMix){try{monMix.disconnect(dest);}catch(_){} monMix.connect(dest);}
   const atracks=dest.stream.getAudioTracks();
