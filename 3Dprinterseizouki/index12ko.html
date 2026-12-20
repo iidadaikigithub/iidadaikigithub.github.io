@@ -968,9 +968,11 @@ input[type=file]{display:none}
       const ab = new THREE.Vector3(), ac = new THREE.Vector3(), normal = new THREE.Vector3();
       let offset = 84;
       for (let i = 0; i < attr.count; i += 3) {
-        a.set(attr.getX(i), attr.getZ(i), attr.getY(i));
-        b.set(attr.getX(i + 2), attr.getZ(i + 2), attr.getY(i + 2));
-        c.set(attr.getX(i + 1), attr.getZ(i + 1), attr.getY(i + 1));
+        // 3D表示の (x, 高さy, 奥行z) を印刷用の Zアップ座標 (x, -z, y) に変換する。
+        // 奥行を反転しないと、STLが上下反転した鏡像になり「左右反転」が正しく伝わらない。
+        a.set(attr.getX(i), -attr.getZ(i), attr.getY(i));
+        b.set(attr.getX(i + 1), -attr.getZ(i + 1), attr.getY(i + 1));
+        c.set(attr.getX(i + 2), -attr.getZ(i + 2), attr.getY(i + 2));
         ab.subVectors(b, a);
         ac.subVectors(c, a);
         normal.crossVectors(ab, ac).normalize();
