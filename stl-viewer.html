@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>STL 3D ビューアー</title>
+<link rel="icon" href="data:," />
+<style>
+  :root{
+    --panel: rgba(16,20,27,.74);
+    --border: rgba(255,255,255,.09);
+    --text: #e9eff7;
+    --muted: #8d9bad;
+    --accent: #4f8cff;
+    --x: #ff6b81;
+    --y: #63e6a0;
+    --z: #6cb6ff;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0; overflow:hidden; color:var(--text);
+    font-family:"Inter","Segoe UI","Yu Gothic UI","Hiragino Kaku Gothic ProN",Meiryo,system-ui,sans-serif;
+    background:
+      radial-gradient(1100px 760px at 72% 18%, #17212e 0%, rgba(23,33,46,0) 62%),
+      radial-gradient(900px 700px at 18% 82%, #121a24 0%, rgba(18,26,36,0) 60%),
+      #090c11;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  #viewport{ position:fixed; inset:0; }
+  #viewport canvas{ display:block; }
+  .label-layer{ position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+
+  .panel{
+    position:fixed;
+    background: var(--panel);
+    border:1px solid var(--border);
+    border-radius:16px;
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    box-shadow: 0 14px 44px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.045);
+    z-index:10;
+  }
+
+  /* ---------- toolbar ---------- */
+  #toolbar{
+    top:16px; left:16px;
+    width:212px;
+    padding:14px;
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:7px;
+  }
+  .brand{
+    grid-column:1 / -1;
+    display:flex; align-items:center; gap:8px;
+    font-size:13px; font-weight:700; letter-spacing:.03em;
+    margin-bottom:4px;
+  }
+  .brand .dot{
+    width:8px; height:8px; border-radius:50%;
+    background:var(--accent);
+    box-shadow:0 0 12px rgba(79,140,255,.9);
+  }
+  .brand span.sub{ color:var(--muted); font-weight:500; font-size:10px; letter-spacing:.08em; }
+  button{
+    appearance:none;
+    border:1px solid rgba(255,255,255,.09);
+    background:rgba(255,255,255,.045);
+    color:#dbe4ef;
+    font-family:inherit; font-size:11.5px; font-weight:600; line-height:1.2;
+    padding:9px 6px;
+    border-radius:9px;
+    cursor:pointer;
+    transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .05s;
+  }
+  button:hover{ background:rgba(255,255,255,.09); }
+  button:active{ transform:translateY(1px); }
+  button:focus-visible{ outline:2px solid rgba(79,140,255,.7); outline-offset:1px; }
+  button.primary{
+    grid-column:1 / -1;
+    padding:11px 10px;
+    background:linear-gradient(180deg,#5b95ff,#3f74e8);
+    border-color:rgba(255,255,255,.2);
+    color:#fff;
+    box-shadow:0 8px 22px rgba(63,116,232,.35);
+  }
+  button.primary:hover{ background:linear-gradient(180deg,#6ba0ff,#4a80f2); }
+  button.on{
+    background:rgba(79,140,255,.17);
+    border-color:rgba(79,140,255,.55);
+    color:#cfe0ff;
+    box-shadow: inset 0 0 14px rgba(79,140,255,.16);
+  }
+
+  /* ---------- stats ---------- */
+  #stats{
+    top:16px; right:16px;
+    width:240px;
+    padding:14px 16px 12px;
+  }
+  #stats h2{
+    margin:0 0 8px;
+    font-size:10.5px; font-weight:600;
+    letter-spacing:.14em; text-transform:uppercase;
+    color:var(--muted);
+  }
+  .dim{
+    display:flex; align-items:center; gap:9px;
+    padding:8px 0;
+    border-bottom:1px solid rgba(255,255,255,.055);
+  }
+  .dim:last-of-type{ border-bottom:0; }
+  .axis{
+    width:21px; height:21px; flex:0 0 21px;
+    border-radius:6px;
+    display:grid; place-items:center;
+    font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+    font-size:10px; font-weight:800;
+  }
+  .axis.x{ color:var(--x); background:rgba(255,107,129,.13); }
+  .axis.y{ color:var(--y); background:rgba(99,230,160,.12); }
+  .axis.z{ color:var(--z); background:rgba(108,182,255,.13); }
+  .dim .name{ flex:1; font-size:11.5px; color:var(--muted); }
+  .dim .val{
+    font-size:13px; font-weight:600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing:.01em;
+    white-space:nowrap;
+  }
+  .rows{ margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,.07); display:grid; gap:8px; }
+  .row{ display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:11.5px; color:var(--muted); }
+  .row .rval{
+    color:var(--text); font-weight:600;
+    font-variant-numeric: tabular-nums;
+    max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  select{
+    appearance:none;
+    background:rgba(255,255,255,.055);
+    border:1px solid rgba(255,255,255,.1);
+    color:var(--text);
+    font-family:inherit; font-size:11.5px; font-weight:600;
+    padding:5px 24px 5px 9px;
+    border-radius:7px;
+    cursor:pointer;
+    background-image: linear-gradient(45deg, transparent 50%, #8d9bad 50%), linear-gradient(135deg, #8d9bad 50%, transparent 50%);
+    background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat:no-repeat;
+  }
+  select:focus-visible{ outline:2px solid rgba(79,140,255,.7); outline-offset:1px; }
+  .note{
+    margin:10px 0 0;
+    font-size:10px; line-height:1.45;
+    color:#6d7b8d;
+  }
+
+  /* ---------- dimension labels ---------- */
+  .dim-tag{
+    font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+    font-size:11px; font-weight:700;
+    padding:4px 7px;
+    border-radius:6px;
+    background:rgba(8,11,16,.86);
+    border:1px solid;
+    white-space:nowrap;
+    letter-spacing:.02em;
+    box-shadow:0 2px 10px rgba(0,0,0,.35);
+  }
+  .dim-tag.x{ color:var(--x); border-color:rgba(255,107,129,.5); }
+  .dim-tag.y{ color:var(--y); border-color:rgba(99,230,160,.5); }
+  .dim-tag.z{ color:var(--z); border-color:rgba(108,182,255,.5); }
+
+  /* ---------- hint / overlays ---------- */
+  #hint{
+    position:fixed; left:50%; bottom:14px; transform:translateX(-50%);
+    padding:7px 15px;
+    border-radius:999px;
+    background:rgba(10,13,18,.62);
+    border:1px solid var(--border);
+    backdrop-filter: blur(8px);
+    font-size:11px; color:var(--muted);
+    white-space:nowrap;
+    z-index:10;
+    pointer-events:none;
+  }
+  #hint b{ color:#c4d2e3; font-weight:600; }
+
+  #empty{
+    position:fixed; inset:0;
+    display:grid; place-content:center; justify-items:center; gap:6px;
+    text-align:center; pointer-events:none;
+    z-index:5;
+    transition:opacity .45s ease, visibility .45s;
+  }
+  #empty.hide{ opacity:0; visibility:hidden; }
+  #empty p{ margin:0; font-size:13px; color:#a9b6c7; }
+  #empty p.sub{ font-size:11.5px; color:#69788a; }
+  #empty svg{ margin-bottom:6px; filter:drop-shadow(0 0 18px rgba(79,140,255,.25)); }
+
+  #drop{
+    position:fixed; inset:18px;
+    border:2px dashed rgba(79,140,255,.65);
+    border-radius:22px;
+    background:rgba(79,140,255,.07);
+    display:grid; place-items:center;
+    font-size:15px; font-weight:600; color:#bcd4ff;
+    opacity:0; visibility:hidden;
+    transition:opacity .18s, visibility .18s;
+    pointer-events:none;
+    z-index:30;
+  }
+  #drop.show{ opacity:1; visibility:visible; }
+
+  #loading{
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
+    display:flex; align-items:center; gap:11px;
+    padding:14px 20px;
+    border-radius:14px;
+    background:rgba(12,16,22,.9);
+    border:1px solid var(--border);
+    box-shadow:0 18px 50px rgba(0,0,0,.5);
+    font-size:12px; color:#cfdaea;
+    opacity:0; visibility:hidden;
+    transition:opacity .18s, visibility .18s;
+    z-index:40;
+  }
+  #loading.show{ opacity:1; visibility:visible; }
+  .spinner{
+    width:16px; height:16px;
+    border:2px solid rgba(255,255,255,.15);
+    border-top-color:var(--accent);
+    border-radius:50%;
+    animation:spin .8s linear infinite;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  #toast{
+    position:fixed; left:50%; bottom:56px; transform:translate(-50%, 8px);
+    padding:9px 16px;
+    border-radius:10px;
+    background:rgba(28,16,18,.94);
+    border:1px solid rgba(255,107,129,.35);
+    color:#ffd9df;
+    font-size:12px;
+    opacity:0; visibility:hidden;
+    transition:opacity .2s, transform .2s, visibility .2s;
+    z-index:50;
+    max-width:80vw;
+    text-align:center;
+  }
+  #toast.show{ opacity:1; visibility:visible; transform:translate(-50%, 0); }
+
+  @media (max-width: 720px){
+    #toolbar{ width:176px; padding:11px; gap:6px; }
+    #stats{ width:196px; padding:11px 13px; }
+    #hint{ font-size:10px; max-width:92vw; overflow:hidden; text-overflow:ellipsis; }
+  }
+</style>
+</head>
+<body>
+
+<div id="viewport"></div>
+
+<header class="panel" id="toolbar">
+  <div class="brand"><span class="dot"></span>STL 3D ビューアー</div>
+  <button id="openBtn" class="primary" title="STL ファイルを選択">STL を開く</button>
+  <button id="fitBtn" title="モデル全体を表示 (R)">フィット</button>
+  <button id="wireBtn" class="toggle" title="ワイヤーフレーム (W)">ワイヤー</button>
+  <button id="edgeBtn" class="toggle" title="エッジ表示 (E)">エッジ</button>
+  <button id="rotBtn" class="toggle" title="自動回転 (Space)">自動回転</button>
+  <button id="gridBtn" class="toggle on" title="グリッド表示">グリッド</button>
+  <button id="dimsBtn" class="toggle on" title="寸法線の表示">寸法線</button>
+  <button id="zupBtn" class="toggle on" title="ZアップのSTLとして表示（3Dプリント標準）">Zアップ</button>
+</header>
+
+<aside class="panel" id="stats">
+  <h2>寸法 / Dimensions</h2>
+  <div class="dim">
+    <span class="axis x">X</span><span class="name">幅</span><span class="val" id="dimX">–</span>
+  </div>
+  <div class="dim">
+    <span class="axis y">Y</span><span class="name">高さ</span><span class="val" id="dimY">–</span>
+  </div>
+  <div class="dim">
+    <span class="axis z">Z</span><span class="name">奥行</span><span class="val" id="dimZ">–</span>
+  </div>
+  <div class="rows">
+    <div class="row"><span>体積</span><span class="rval" id="volVal">–</span></div>
+    <div class="row"><span>三角形</span><span class="rval" id="triVal">–</span></div>
+    <div class="row"><span>ファイル</span><span class="rval" id="fileVal" title="">–</span></div>
+    <div class="row"><span>単位</span>
+      <select id="unitSel" title="表示単位">
+        <option value="mm">mm</option>
+        <option value="cm">cm</option>
+        <option value="m">m</option>
+        <option value="in">inch</option>
+      </select>
+    </div>
+  </div>
+  <p class="note">体積は閉じたメッシュの場合の参考値です。STL の数値は mm として扱います。</p>
+</aside>
+
+<div id="empty">
+  <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="rgba(120,160,255,.6)" stroke-width="1.1" stroke-linejoin="round">
+    <path d="M12 2.5 21 7.5v9L12 21.5 3 16.5v-9L12 2.5Z"/>
+    <path d="M3 7.5 12 12.5 21 7.5M12 12.5v9"/>
+  </svg>
+  <p>STL ファイルをドラッグ＆ドロップ</p>
+  <p class="sub">または「STL を開く」から選択してください</p>
+</div>
+
+<div id="hint">ドロップで表示 ・ <b>R</b> フィット ・ <b>W</b> ワイヤー ・ <b>E</b> エッジ ・ <b>Space</b> 回転</div>
+
+<div id="drop">ここに STL ファイルをドロップ</div>
+
+<div id="loading"><div class="spinner"></div><span id="loadingText">読み込み中…</span></div>
+
+<div id="toast" role="status"></div>
+
+<input type="file" id="fileInput" accept=".stl,model/stl" hidden />
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ------------------------------------------------------------------ */
+/*  Units                                                              */
+/* ------------------------------------------------------------------ */
+const UNITS = {
+  mm: { name: 'mm',   factor: 1,       volName: 'mm³', volFactor: 1 },
+  cm: { name: 'cm',   factor: 0.1,     volName: 'cm³', volFactor: 1e-3 },
+  m:  { name: 'm',    factor: 0.001,   volName: 'm³',  volFactor: 1e-9 },
+  in: { name: 'inch', factor: 1/25.4,  volName: 'in³', volFactor: 1/(25.4 ** 3) },
+};
+const volFmt = new Intl.NumberFormat('ja-JP', { maximumSignificantDigits: 6 });
+
+function formatLen(v) {
+  const a = Math.abs(v);
+  if (a >= 1000) return v.toFixed(0);
+  if (a >= 100)  return v.toFixed(1);
+  if (a >= 1)    return v.toFixed(2);
+  return v.toFixed(3);
+}
+
+/* ------------------------------------------------------------------ */
+/*  DOM                                                                */
+/* ------------------------------------------------------------------ */
+const viewport    = document.getElementById('viewport');
+const dropEl      = document.getElementById('drop');
+const loadingEl   = document.getElementById('loading');
+const loadingText = document.getElementById('loadingText');
+const toastEl     = document.getElementById('toast');
+const emptyEl     = document.getElementById('empty');
+const fileInput   = document.getElementById('fileInput');
+
+const openBtn = document.getElementById('openBtn');
+const fitBtn  = document.getElementById('fitBtn');
+const wireBtn = document.getElementById('wireBtn');
+const edgeBtn = document.getElementById('edgeBtn');
+const rotBtn  = document.getElementById('rotBtn');
+const gridBtn = document.getElementById('gridBtn');
+const dimsBtn = document.getElementById('dimsBtn');
+const zupBtn  = document.getElementById('zupBtn');
+const unitSel = document.getElementById('unitSel');
+
+const dimXEl  = document.getElementById('dimX');
+const dimYEl  = document.getElementById('dimY');
+const dimZEl  = document.getElementById('dimZ');
+const volVal  = document.getElementById('volVal');
+const triVal  = document.getElementById('triVal');
+const fileVal = document.getElementById('fileVal');
+
+/* ------------------------------------------------------------------ */
+/*  State                                                              */
+/* ------------------------------------------------------------------ */
+const state = {
+  geometry: null,
+  mesh: null,
+  edges: null,
+  box: null,
+  size: new THREE.Vector3(),
+  triangles: 0,
+  volumeMM3: 0,
+  unit: 'mm',
+  wireframe: false,
+  edgesOn: false,
+  autoRotate: false,
+  gridOn: true,
+  dimsOn: true,
+  zUp: true,
+  fileName: '',
+  dimLabels: null,
+};
+
+/* ------------------------------------------------------------------ */
+/*  Renderer / scene                                                   */
+/* ------------------------------------------------------------------ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+viewport.appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.className = 'label-layer';
+viewport.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1e6);
+camera.position.set(70, 55, 95);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.rotateSpeed = 0.9;
+controls.zoomSpeed = 0.9;
+controls.panSpeed = 0.8;
+controls.screenSpacePanning = true;
+controls.autoRotateSpeed = 1.4;
+controls.target.set(0, 0, 0);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const hemi = new THREE.HemisphereLight(0xdce8ff, 0x1c222b, 0.4);
+scene.add(hemi);
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+keyLight.position.set(1.2, 1.8, 0.9);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0x9fc4ff, 0.35);
+fillLight.position.set(-1.5, 0.4, -1);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xffffff, 0.25);
+rimLight.position.set(0, -1.2, -1);
+scene.add(rimLight);
+
+const modelGroup = new THREE.Group();
+scene.add(modelGroup);
+
+const dimGroup = new THREE.Group();
+scene.add(dimGroup);
+
+/* ------------------------------------------------------------------ */
+/*  Grid                                                               */
+/* ------------------------------------------------------------------ */
+function createGrid(size, y) {
+  const g = new THREE.GridHelper(size, 20, 0x6c8aa6, 0x2b3742);
+  g.material.transparent = true;
+  g.material.opacity = 0.5;
+  g.material.depthWrite = false;
+  g.position.y = y;
+  g.visible = state.gridOn;
+  return g;
+}
+
+let grid = createGrid(100, 0);
+scene.add(grid);
+
+function niceNumber(v) {
+  if (!isFinite(v) || v <= 0) return 1;
+  const exp = Math.floor(Math.log10(v));
+  const p = Math.pow(10, exp);
+  const f = v / p;
+  const n = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+  return n * p;
+}
+
+function updateGrid(box) {
+  const s = box.getSize(new THREE.Vector3());
+  const m = Math.max(s.x, s.z, 1e-6);
+  const gsize = niceNumber(m * 1.8);
+  scene.remove(grid);
+  grid.geometry.dispose();
+  grid.material.dispose();
+  grid = createGrid(gsize, box.min.y - Math.max(s.y, 1) * 1e-4);
+  scene.add(grid);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Dimension frame                                                    */
+/* ------------------------------------------------------------------ */
+function clearDims() {
+  for (let i = dimGroup.children.length - 1; i >= 0; i--) {
+    const child = dimGroup.children[i];
+    dimGroup.remove(child); // CSS2DObject removes its element via 'removed' event
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const m of mats) m.dispose();
+    }
+  }
+  state.dimLabels = null;
+}
+
+function buildDims() {
+  clearDims();
+  if (!state.box) return;
+
+  const box = state.box;
+  const size = state.size;
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const off = maxDim * 0.055;
+
+  const min = box.min;
+  const max = box.max;
+  const yLine = min.y - off;
+  const zLine = max.z + off;
+  const xLine = max.x + off;
+
+  const COL = { x: 0xff6b81, y: 0x63e6a0, z: 0x6cb6ff };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+  const addLine = (pts, color, opacity = 0.95, segments = false) => {
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    const m = new THREE.LineBasicMaterial({
+      color, transparent: true, opacity, depthTest: false, depthWrite: false,
+    });
+    const line = segments ? new THREE.LineSegments(g, m) : new THREE.Line(g, m);
+    line.renderOrder = 10;
+    dimGroup.add(line);
+  };
+
+  /* X (width) */
+  addLine([V(min.x, yLine, zLine), V(max.x, yLine, zLine)], COL.x);
+  addLine([
+    V(min.x, yLine - off * 0.45, zLine), V(min.x, yLine + off * 0.45, zLine),
+    V(max.x, yLine - off * 0.45, zLine), V(max.x, yLine + off * 0.45, zLine),
+  ], COL.x, 0.6, true);
+  addLine([
+    V(min.x, min.y, max.z), V(min.x, yLine, zLine),
+    V(max.x, min.y, max.z), V(max.x, yLine, zLine),
+  ], COL.x, 0.26, true);
+
+  /* Z (depth) */
+  addLine([V(xLine, yLine, min.z), V(xLine, yLine, max.z)], COL.z);
+  addLine([
+    V(xLine, yLine - off * 0.45, min.z), V(xLine, yLine + off * 0.45, min.z),
+    V(xLine, yLine - off * 0.45, max.z), V(xLine, yLine + off * 0.45, max.z),
+  ], COL.z, 0.6, true);
+  addLine([
+    V(max.x, min.y, min.z), V(xLine, yLine, min.z),
+    V(max.x, min.y, max.z), V(xLine, yLine, max.z),
+  ], COL.z, 0.26, true);
+
+  /* Y (height) */
+  addLine([V(xLine, min.y, zLine), V(xLine, max.y, zLine)], COL.y);
+  addLine([
+    V(xLine - off * 0.45, min.y, zLine), V(xLine + off * 0.45, min.y, zLine),
+    V(xLine - off * 0.45, max.y, zLine), V(xLine + off * 0.45, max.y, zLine),
+  ], COL.y, 0.6, true);
+  addLine([
+    V(max.x, min.y, max.z), V(xLine, min.y, zLine),
+    V(max.x, max.y, max.z), V(xLine, max.y, zLine),
+  ], COL.y, 0.26, true);
+
+  /* labels */
+  const mkLabel = (pos, cls, sizeMM) => {
+    const el = document.createElement('div');
+    el.className = 'dim-tag ' + cls;
+    const obj = new CSS2DObject(el);
+    obj.position.copy(pos);
+    dimGroup.add(obj);
+    return { el, size: sizeMM };
+  };
+
+  state.dimLabels = {
+    x: mkLabel(V((min.x + max.x) / 2, yLine - off * 0.85, zLine), 'x', size.x),
+    y: mkLabel(V(xLine + off * 0.85, (min.y + max.y) / 2, zLine), 'y', size.y),
+    z: mkLabel(V(xLine, yLine - off * 0.85, (min.z + max.z) / 2), 'z', size.z),
+  };
+
+  dimGroup.visible = state.dimsOn;
+  updateDimLabels();
+}
+
+function updateDimLabels() {
+  if (!state.dimLabels) return;
+  const u = UNITS[state.unit];
+  for (const k of ['x', 'y', 'z']) {
+    const d = state.dimLabels[k];
+    d.el.textContent = `${k.toUpperCase()} ${formatLen(d.size * u.factor)} ${u.name}`;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Stats panel                                                        */
+/* ------------------------------------------------------------------ */
+function updateStats() {
+  const u = UNITS[state.unit];
+
+  if (!state.box) {
+    dimXEl.textContent = dimYEl.textContent = dimZEl.textContent = '–';
+    volVal.textContent = '–';
+    triVal.textContent = '–';
+    fileVal.textContent = '–';
+    fileVal.title = '';
+    return;
+  }
+
+  dimXEl.textContent = `${formatLen(state.size.x * u.factor)} ${u.name}`;
+  dimYEl.textContent = `${formatLen(state.size.y * u.factor)} ${u.name}`;
+  dimZEl.textContent = `${formatLen(state.size.z * u.factor)} ${u.name}`;
+  volVal.textContent = `${volFmt.format(state.volumeMM3 * u.volFactor)} ${u.volName}`;
+  triVal.textContent = state.triangles.toLocaleString('ja-JP');
+  fileVal.textContent = state.fileName || '–';
+  fileVal.title = state.fileName || '';
+}
+
+/* ------------------------------------------------------------------ */
+/*  Geometry helpers                                                   */
+/* ------------------------------------------------------------------ */
+function computeVolume(geometry) {
+  const pos = geometry.attributes.position;
+  const index = geometry.index;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const cross = new THREE.Vector3();
+  let vol = 0;
+
+  const count = index ? index.count : pos.count;
+  for (let i = 0; i < count; i += 3) {
+    const i0 = index ? index.getX(i) : i;
+    const i1 = index ? index.getX(i + 1) : i + 1;
+    const i2 = index ? index.getX(i + 2) : i + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    vol += a.dot(cross.crossVectors(b, c));
+  }
+  return Math.abs(vol) / 6;
+}
+
+function clearModel() {
+  if (state.mesh) {
+    modelGroup.remove(state.mesh);
+    if (state.mesh.geometry) state.mesh.geometry.dispose();
+    if (state.mesh.material) state.mesh.material.dispose();
+    state.mesh = null;
+    state.geometry = null;
+  }
+  if (state.edges) {
+    modelGroup.remove(state.edges);
+    state.edges.geometry.dispose();
+    state.edges.material.dispose();
+    state.edges = null;
+  }
+  clearDims();
+  state.box = null;
+  state.size.set(0, 0, 0);
+  state.triangles = 0;
+  state.volumeMM3 = 0;
+  state.fileName = '';
+}
+
+function buildEdges() {
+  if (state.edges) {
+    modelGroup.remove(state.edges);
+    state.edges.geometry.dispose();
+    state.edges.material.dispose();
+    state.edges = null;
+  }
+  if (!state.geometry) return;
+
+  if (state.triangles > 400000) {
+    state.edgesOn = false;
+    updateButtons();
+    toast('ポリゴン数が多いためエッジ表示は省略しました');
+    return;
+  }
+
+  const eg = new THREE.EdgesGeometry(state.geometry, 25);
+  const em = new THREE.LineBasicMaterial({
+    color: 0x121a24, transparent: true, opacity: 0.6,
+  });
+  state.edges = new THREE.LineSegments(eg, em);
+  state.edges.renderOrder = 1;
+  modelGroup.add(state.edges);
+}
+
+function setEdges(on) {
+  state.edgesOn = on;
+  if (!on) {
+    if (state.edges) state.edges.visible = false;
+    return;
+  }
+  if (!state.edges) buildEdges();
+  if (state.edges) state.edges.visible = true;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Camera framing                                                     */
+/* ------------------------------------------------------------------ */
+function fitView() {
+  if (!state.box) return;
+
+  const radius = Math.max(state.size.length() / 2, 1e-6);
+  const vFov = THREE.MathUtils.degToRad(camera.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(camera.aspect, 1e-6));
+  const half = Math.min(vFov, hFov) / 2;
+  const dist = (radius / Math.sin(half)) * 1.18;
+
+  const dir = new THREE.Vector3(1, 0.8, 1.25).normalize();
+  camera.position.copy(dir.multiplyScalar(dist));
+  camera.near = Math.max(dist / 500, 0.001);
+  camera.far = Math.max(dist * 50, 10);
+  camera.updateProjectionMatrix();
+
+  controls.target.set(0, 0, 0);
+  controls.minDistance = Math.max(radius * 0.08, 0.001);
+  controls.maxDistance = radius * 40;
+  controls.update();
+}
+
+/* ------------------------------------------------------------------ */
+/*  UI helpers                                                         */
+/* ------------------------------------------------------------------ */
+function updateButtons() {
+  wireBtn.classList.toggle('on', state.wireframe);
+  edgeBtn.classList.toggle('on', state.edgesOn);
+  rotBtn.classList.toggle('on', state.autoRotate);
+  gridBtn.classList.toggle('on', state.gridOn);
+  dimsBtn.classList.toggle('on', state.dimsOn);
+  zupBtn.classList.toggle('on', state.zUp);
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3400);
+}
+
+function showLoading(on, name) {
+  loadingEl.classList.toggle('show', on);
+  loadingText.textContent = on ? `読み込み中: ${name || ''}` : '';
+}
+
+/* ------------------------------------------------------------------ */
+/*  Load STL                                                           */
+/* ------------------------------------------------------------------ */
+const loader = new STLLoader();
+
+async function loadFile(file) {
+  if (!file) return;
+  if (!/\.stl$/i.test(file.name)) {
+    toast('STL ファイルを選択してください');
+    return;
+  }
+
+  showLoading(true, file.name);
+  await new Promise((r) => setTimeout(r, 40));
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const geometry = loader.parse(buffer);
+
+    if (!geometry || !geometry.attributes.position || geometry.attributes.position.count === 0) {
+      throw new Error('形状データが空です');
+    }
+
+    // STLの標準（3Dプリント）はZアップ。Three.jsはYアップなので90°回して表示する。
+    if (state.zUp) geometry.rotateX(-Math.PI / 2);
+
+    if (!geometry.attributes.normal) geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.center();
+    geometry.computeBoundingBox();
+
+    const box = geometry.boundingBox.clone();
+    const size = box.getSize(new THREE.Vector3());
+    if (!isFinite(size.x) || !isFinite(size.y) || !isFinite(size.z) || size.length() === 0) {
+      throw new Error('形状のサイズが 0 です');
+    }
+
+    clearModel();
+
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xa3b2c2,
+      metalness: 0.25,
+      roughness: 0.5,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.8,
+    });
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'model';
+    modelGroup.add(mesh);
+
+    state.geometry = geometry;
+    state.mesh = mesh;
+    state.box = box;
+    state.size.copy(size);
+    state.triangles = Math.floor(geometry.attributes.position.count / 3);
+    state.volumeMM3 = computeVolume(geometry);
+    state.fileName = file.name;
+
+    material.wireframe = state.wireframe;
+    if (state.edgesOn) buildEdges();
+
+    updateGrid(box);
+    buildDims();
+    updateStats();
+    fitView();
+
+    emptyEl.classList.add('hide');
+    fileInput.value = '';
+  } catch (err) {
+    console.error(err);
+    toast('読み込みに失敗しました: ' + (err && err.message ? err.message : String(err)));
+  } finally {
+    showLoading(false);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Events                                                             */
+/* ------------------------------------------------------------------ */
+openBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) loadFile(f);
+});
+
+fitBtn.addEventListener('click', fitView);
+
+wireBtn.addEventListener('click', () => {
+  state.wireframe = !state.wireframe;
+  if (state.mesh) state.mesh.material.wireframe = state.wireframe;
+  updateButtons();
+});
+
+edgeBtn.addEventListener('click', () => {
+  setEdges(!state.edgesOn);
+  updateButtons();
+});
+
+rotBtn.addEventListener('click', () => {
+  state.autoRotate = !state.autoRotate;
+  controls.autoRotate = state.autoRotate;
+  updateButtons();
+});
+
+gridBtn.addEventListener('click', () => {
+  state.gridOn = !state.gridOn;
+  if (grid) grid.visible = state.gridOn;
+  updateButtons();
+});
+
+dimsBtn.addEventListener('click', () => {
+  state.dimsOn = !state.dimsOn;
+  dimGroup.visible = state.dimsOn;
+  updateButtons();
+});
+
+zupBtn.addEventListener('click', () => {
+  state.zUp = !state.zUp;
+  if (state.geometry) {
+    state.geometry.rotateX(state.zUp ? -Math.PI / 2 : Math.PI / 2);
+    state.geometry.computeBoundingBox();
+    state.box = state.geometry.boundingBox.clone();
+    state.size.copy(state.box.getSize(new THREE.Vector3()));
+    if (state.edges) {
+      modelGroup.remove(state.edges);
+      state.edges.geometry.dispose();
+      state.edges.material.dispose();
+      state.edges = null;
+    }
+    if (state.edgesOn) buildEdges();
+    updateGrid(state.box);
+    buildDims();
+    updateStats();
+    fitView();
+  }
+  updateButtons();
+});
+
+unitSel.addEventListener('change', () => {
+  state.unit = unitSel.value;
+  updateStats();
+  updateDimLabels();
+});
+
+/* drag & drop */
+let dragDepth = 0;
+
+window.addEventListener('dragenter', (e) => {
+  if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+  dragDepth++;
+  dropEl.classList.add('show');
+});
+
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropEl.classList.remove('show');
+});
+
+window.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+});
+
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  dropEl.classList.remove('show');
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+/* keyboard */
+window.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
+
+  if (e.code === 'KeyR') {
+    fitView();
+  } else if (e.code === 'KeyW') {
+    state.wireframe = !state.wireframe;
+    if (state.mesh) state.mesh.material.wireframe = state.wireframe;
+    updateButtons();
+  } else if (e.code === 'KeyE') {
+    setEdges(!state.edgesOn);
+    updateButtons();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    state.autoRotate = !state.autoRotate;
+    controls.autoRotate = state.autoRotate;
+    updateButtons();
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Resize / render loop                                               */
+/* ------------------------------------------------------------------ */
+function resize() {
+  const w = viewport.clientWidth || window.innerWidth;
+  const h = viewport.clientHeight || window.innerHeight;
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  labelRenderer.setSize(w, h);
+}
+
+window.addEventListener('resize', resize);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(resize).observe(viewport);
+}
+resize();
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+}
+animate();
+
+updateButtons();
+updateStats();
+</script>
+</body>
+</html>
