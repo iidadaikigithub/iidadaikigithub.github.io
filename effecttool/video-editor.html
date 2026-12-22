@@ -80,6 +80,10 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
   <button id="btnOpen">📁 動画を開く</button>
   <input type="file" id="fileInput" accept="video/*,.mov,.wmv,.mts,.m2ts,.avi,.mkv,.flv,.mpg,.mpeg,.3gp,.ts,.m4v" multiple style="display:none">
   <button id="btnAddText">🔤 文字を追加</button>
+  <button id="btnSaveProj" title="作業内容をJSONファイルに保存（動画データはこのブラウザ内に保存）">💾 保存(JSON)</button>
+  <button id="btnLoadProj" title="保存したJSONファイルを読み込む">📂 読込(JSON)</button>
+  <input type="file" id="projInput" accept=".json,application/json" style="display:none">
+  <input type="file" id="relinkInput" accept="video/*,.mov,.wmv,.mts,.m2ts,.avi,.mkv,.flv,.mpg,.mpeg,.3gp,.ts,.m4v" multiple style="display:none">
   <span class="mini">出力:</span>
   <select id="outSize">
     <option value="1280x720" selected>HD 1280×720 横</option>
@@ -137,11 +141,12 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
     <div class="sep"></div>
     <button id="btnUndo" title="元に戻す (Ctrl+Z)">↩ 戻す</button>
     <div class="sep"></div>
-    <span class="mini">ズーム:</span><input type="range" id="zoom" min="20" max="220" value="60" style="width:100px">
+    <span class="mini">ズーム:</span><input type="range" id="zoom" min="0.5" max="220" step="0.5" value="60" style="width:100px">
     <span class="mini" id="zoomInfo" title="1画面に表示される時間のめやす"></span>
     <button id="btnSnap" class="toggle on" title="スナップ吸着">🧲</button>
     <button id="btnAddLayerTop" title="映像レイヤーを一番上に追加">＋レイヤー(上)</button>
     <button id="btnAddLayerBottom" title="映像レイヤーを一番下に追加">＋レイヤー(下)</button>
+    <button id="btnPackLeft" title="クリップの隙間を左に詰める（選択中クリップのレイヤーのみ。未選択なら全映像レイヤー）">⇤ 左に詰める</button>
     <span class="mini" id="tlInfo"></span>
   </div>
   <div id="tlScroll"><div id="tlInner">
@@ -149,7 +154,7 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
     <div id="playhead"></div>
   </div></div>
 </div>
-<div id="help">使い方：①動画を開く→素材をクリックでV1に追加 ②<kbd>S</kbd>でカット・ドラッグで移動・端ドラッグで長さ調整 ③文字は「文字を追加」 ④逆再生・フェード・音ON/OFFは右のプロパティ ⑤MP4出力。通常の動画はオフライン動作（ネット不要）。mts/m2tsは初回のみネットで変換エンジンを取得し、自動でMP4に変換して読み込みます。MP4記録に対応していないブラウザではWebMになります（Chrome/Edge最新推奨）。</div>
+<div id="help">使い方：①動画を開く→素材をクリックでV1に追加 ②<kbd>S</kbd>でカット・ドラッグで移動・端ドラッグで長さ調整 ③文字は「文字を追加」 ④逆再生・フェード・音ON/OFFは右のプロパティ ⑤MP4出力。⑥💾保存(JSON)で作業途中を保存できます（動画データはこのブラウザ内に保存され、同じブラウザなら読込時に自動復元。別PCでは動画を再選択）。カット後の隙間は「⇤ 左に詰める」を押した時だけ詰めます。出力MP4はPowerPointに貼れる標準形式へ自動変換します（初回のみネット必要）。mts/m2tsは初回のみネットで変換エンジンを取得して自動でMP4に変換します。通常の動画編集はオフラインで動作します（Chrome/Edge最新推奨）。</div>
 <div id="hiddenVids" style="position:fixed;right:4px;bottom:4px;width:6px;height:6px;opacity:0.05;pointer-events:none"></div>
 
 <script>
@@ -161,6 +166,7 @@ const state={sources:[],clips:[],playhead:0,playing:false,playDir:1,loop:false,
  videoTracks:["v1","v2"],
  trackMuted:{v1:false,v2:false,txt:false},trackHidden:{v1:false,v2:false,txt:false},undo:[],exporting:false,expCancel:false};
 const lbl=id=>id==="txt"?"T1":("V"+(state.videoTracks.indexOf(id)+1));
+let relinkList=[];
 const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -184,7 +190,7 @@ function addFiles(files){
   const url=URL.createObjectURL(f);
   const el=document.createElement("video");
   el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
-  const s={id:"s"+Date.now()+"_"+Math.floor(Math.random()*1e5),name:f.name,url,el,duration:0,width:0,height:0,error:""};
+  const s={id:"s"+Date.now()+"_"+Math.floor(Math.random()*1e5),name:f.name,url,el,blob:f,duration:0,width:0,height:0,error:""};
   el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;renderBin();};
   el.onerror=()=>{s.error="この形式は再生できません（コーデック未対応の可能性）。MTS/M2TSの場合は同フォルダの mts2mp4.html でMP4に変換してください。";renderBin();};
   document.getElementById("hiddenVids").appendChild(el);
@@ -266,13 +272,14 @@ async function mtsToMp4(file,onStatus){
 }
 function addMtsFile(f){
  const id="s"+Date.now()+"_"+Math.floor(Math.random()*1e5);
- const s={id,name:f.name,url:"",el:null,duration:0,width:0,height:0,error:"",convMsg:"MTS→MP4変換の順番待ち…"};
+ const s={id,name:f.name,url:"",el:null,blob:null,duration:0,width:0,height:0,error:"",convMsg:"MTS→MP4変換の順番待ち…"};
  state.sources.push(s);
  mtsQueue=mtsQueue.then(async()=>{
   const setMsg=m=>{s.convMsg=m;const el=document.getElementById("convstat_"+s.id);if(el)el.textContent="⏳ "+m;};
   try{
    setMsg("MTS→MP4変換中…");
    const blob=await mtsToMp4(f,m=>setMsg(m));
+   s.blob=blob;
    const url=URL.createObjectURL(blob);
    const el=document.createElement("video");
    el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
@@ -291,12 +298,22 @@ function addMtsFile(f){
 }
 function renderBin(){
  const box=$("sourceList");box.innerHTML="";
- if(!state.sources.length){box.innerHTML='<div class="mini" style="padding:8px">「動画を開く」でmp4・mov・wmv等を追加（mts/m2tsは自動でMP4変換）。<br>クリック→下のタイムライン末尾に追加されます。</div>';return;}
+ if(relinkList.length){
+  const n=document.createElement("div");n.className="src";n.style.borderColor="#c2a24a";
+  n.innerHTML=`<div class="nm">⚠ 動画データ未読込 ${relinkList.length}件</div><div class="du" style="white-space:normal">元の動画ファイルを選ぶと再リンクできます（同じブラウザなら自動復元されます）。</div>`;
+  const b=document.createElement("button");b.textContent="📁 動画を再選択";b.style.width="100%";b.style.marginTop="4px";
+  b.onclick=()=>$("relinkInput").click();n.appendChild(b);box.appendChild(n);
+ }
+ if(!state.sources.length){box.insertAdjacentHTML("beforeend",'<div class="mini" style="padding:8px">「動画を開く」でmp4・mov・wmv等を追加（mts/m2tsは自動でMP4変換）。<br>クリック→下のタイムライン末尾に追加されます。</div>');return;}
  for(const s of state.sources){
   const d=document.createElement("div");d.className="src";d.title="「追加」でタイムライン末尾に追加。サムネはそのまま試し再生できます";
   if(s.convMsg){
    d.title="MTS/M2TSは自動でMP4に変換してから読み込みます（初回のみネット必要）";
    d.innerHTML=`<div class="nm">${s.name}</div><div class="du" id="convstat_${s.id}" style="white-space:normal">⏳ ${s.convMsg}</div>`;
+   box.appendChild(d);continue;
+  }
+  if(!s.url){
+   d.innerHTML=`<div class="nm">${s.name}</div><div class="du" style="white-space:normal">⚠ ${s.error||"動画データ未読込"}</div>`;
    box.appendChild(d);continue;
   }
   d.innerHTML=`<video src="${s.url}" muted playsinline preload="metadata" controls></video><div class="nm">${s.name}</div><div class="du">${s.error?("⚠ "+s.error):(s.duration?fmt(s.duration):"読込中…")+(s.width?(" ・ "+s.width+"x"+s.height):"")}</div>`;
@@ -307,6 +324,157 @@ function renderBin(){
   d.onclick=()=>{addVideoClip(s.id);};
   box.appendChild(d);
  }
+}
+
+/* ========== プロジェクト保存/読込（JSON + このブラウザ内に動画データ保存） ========== */
+const PROJ_DB="kantanVE",PROJ_STORE="media";
+let projDBP=null;
+function projDB(){
+ if(!projDBP)projDBP=new Promise((res,rej)=>{
+  const rq=indexedDB.open(PROJ_DB,1);
+  rq.onupgradeneeded=()=>{if(!rq.result.objectStoreNames.contains(PROJ_STORE))rq.result.createObjectStore(PROJ_STORE);};
+  rq.onsuccess=()=>res(rq.result);
+  rq.onerror=()=>rej(rq.error);
+ });
+ return projDBP;
+}
+async function idbPut(id,blob){
+ const db=await projDB();
+ return new Promise((res,rej)=>{
+  const tx=db.transaction(PROJ_STORE,"readwrite");
+  tx.objectStore(PROJ_STORE).put(blob,id);
+  tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);
+ });
+}
+async function idbGet(id){
+ const db=await projDB();
+ return new Promise((res,rej)=>{
+  const tx=db.transaction(PROJ_STORE,"readonly");
+  const rq=tx.objectStore(PROJ_STORE).get(id);
+  rq.onsuccess=()=>res(rq.result||null);rq.onerror=()=>rej(rq.error);
+ });
+}
+function downloadBlob(blob,name){
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);a.download=name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+function projectData(){
+ return {
+  app:"kantan-video-editor",version:1,savedAt:new Date().toISOString(),
+  nextTrackNum,uidC,
+  view:{pxPerSec:state.pxPerSec,snap:state.snap,masterMuted:state.masterMuted,playhead:state.playhead},
+  out:{size:$("outSize").value,fps:$("outFps").value,name:$("outName").value,speed:$("playSpeed").value},
+  videoTracks:state.videoTracks.slice(),
+  trackMuted:{...state.trackMuted},trackHidden:{...state.trackHidden},
+  sources:state.sources.map(s=>({id:s.id,name:s.name,duration:s.duration||0,width:s.width||0,height:s.height||0,type:(s.blob&&s.blob.type)||"video/mp4"})),
+  clips:JSON.parse(JSON.stringify(state.clips))
+ };
+}
+async function saveProject(){
+ if(state.exporting){alert("出力中は保存できません。出力が終わってから保存してください。");return;}
+ const btn=$("btnSaveProj"),old=btn.textContent;
+ btn.disabled=true;btn.textContent="保存中…";
+ const data=projectData();
+ let stored=0,failed=0;
+ try{
+  for(const s of state.sources){
+   if(!s.blob){failed++;continue;}
+   try{await idbPut(s.id,s.blob);stored++;}catch(e){console.warn(e);failed++;}
+  }
+ }finally{
+  btn.disabled=false;btn.textContent=old;
+ }
+ downloadBlob(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}),($("outName").value||"henshu")+"-project.json");
+ let msg=`JSONを保存しました。\n動画データ ${stored}件をこのブラウザ内に保存しました。`;
+ if(failed)msg+=`\n※${failed}件は動画データを保存できませんでした（読み込み中/容量不足）。`;
+ msg+="\n\n同じブラウザで読み込むと動画も自動で復元されます。別のPCで読み込む場合は動画の再選択が必要です。";
+ alert(msg);
+}
+function makeVideoSource(meta,blob){
+ const url=URL.createObjectURL(blob);
+ const el=document.createElement("video");
+ el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
+ const s={id:meta.id,name:meta.name,url,el,blob,duration:meta.duration||0,width:meta.width||0,height:meta.height||0,error:"",convMsg:""};
+ el.onloadedmetadata=()=>{s.duration=el.duration||s.duration;s.width=el.videoWidth||s.width;s.height=el.videoHeight||s.height;renderBin();};
+ el.onerror=()=>{s.error="この形式は再生できません（コーデック未対応の可能性）。";renderBin();};
+ document.getElementById("hiddenVids").appendChild(el);
+ return s;
+}
+function placeholderSource(meta){
+ return {id:meta.id,name:meta.name,url:"",el:null,blob:null,duration:meta.duration||0,width:meta.width||0,height:meta.height||0,error:"動画データ未読込（「動画を再選択」から選んでください）",convMsg:""};
+}
+async function loadProject(file){
+ let data=null;
+ try{data=JSON.parse(await file.text());}catch(e){alert("JSONファイルを読み込めませんでした。");return;}
+ if(!data||data.app!=="kantan-video-editor"||!Array.isArray(data.clips)){alert("このファイルは動画編集のプロジェクトJSONではありません。");return;}
+ state.playing=false;state.exporting=false;state.expCancel=false;
+ $("btnPlay").textContent="▶ 再生";
+ const restored=[],missing=[];
+ for(const meta of data.sources||[]){
+  let blob=null;
+  try{blob=await idbGet(meta.id);}catch(_){}
+  if(blob){restored.push(makeVideoSource(meta,blob));}
+  else{const ph=placeholderSource(meta);restored.push(ph);missing.push(ph);}
+ }
+ for(const s of state.sources){
+  try{if(s.url)URL.revokeObjectURL(s.url);}catch(_){}
+  try{if(s.el)s.el.remove();}catch(_){}
+ }
+ state.sources=restored;
+ state.clips=data.clips;
+ state.videoTracks=(data.videoTracks&&data.videoTracks.length)?data.videoTracks.slice():["v1","v2"];
+ for(const t of [...state.videoTracks,"txt"]){
+  if(typeof state.trackMuted[t]!=="boolean")state.trackMuted[t]=false;
+  if(typeof state.trackHidden[t]!=="boolean")state.trackHidden[t]=false;
+ }
+ for(const t of Object.keys(state.trackMuted)){if(t!=="txt"&&!state.videoTracks.includes(t)){delete state.trackMuted[t];delete state.trackHidden[t];}}
+ nextTrackNum=data.nextTrackNum||Math.max(3,...state.videoTracks.map(t=>+String(t).replace(/\D/g,"")+1));
+ uidC=data.uidC||Math.max(1,...state.clips.map(c=>c.uid||0))+1;
+ state.selectedUid=null;state.undo=[];state.clipboard=null;
+ const v=data.view||{};
+ if(v.pxPerSec)state.pxPerSec=+v.pxPerSec;
+ state.snap=v.snap!==false;$("btnSnap").classList.toggle("on",state.snap);
+ state.masterMuted=!!v.masterMuted;$("btnMuteAll").classList.toggle("on",state.masterMuted);
+ state.playhead=Math.max(0,Math.min(+v.playhead||0,tlDur()-0.001));
+ const o=data.out||{};
+ if(o.size)$("outSize").value=o.size;
+ if(o.fps)$("outFps").value=o.fps;
+ if(o.name!=null)$("outName").value=o.name;
+ if(o.speed)$("playSpeed").value=o.speed;
+ $("zoom").value=state.pxPerSec;
+ applyOutSize();
+ for(const el of allMonitors()){try{el.removeAttribute("src");el.load();}catch(_){} el._key="";el._rq=null;el.style.opacity=0;}
+ monKey="";
+ relinkList=missing.slice();
+ renderBin();
+ renderAll();
+ if(missing.length)alert(`動画データが見つからない素材が${missing.length}件あります。\n素材ビンの「📁 動画を再選択」から元の動画を選んでください。`);
+}
+$("btnSaveProj").onclick=saveProject;
+$("btnLoadProj").onclick=()=>$("projInput").click();
+$("projInput").onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(f)loadProject(f);};
+$("relinkInput").onchange=e=>{const files=[...e.target.files];e.target.value="";if(files.length)relinkFiles(files);};
+async function relinkFiles(files){
+ const used=new Set();
+ let idx=0;
+ for(const ph of relinkList.slice()){
+  let f=files.find((x,i)=>!used.has(i)&&x.name.toLowerCase()===ph.name.toLowerCase());
+  if(!f){while(idx<files.length&&used.has(idx))idx++;if(idx<files.length)f=files[idx];}
+  if(!f)continue;
+  used.add(files.indexOf(f));
+  const url=URL.createObjectURL(f);
+  const el=document.createElement("video");
+  el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
+  ph.url=url;ph.el=el;ph.blob=f;ph.error="";
+  el.onloadedmetadata=()=>{ph.duration=el.duration||ph.duration;ph.width=el.videoWidth||ph.width;ph.height=el.videoHeight||ph.height;renderBin();};
+  el.onerror=()=>{ph.error="この形式は再生できません。";renderBin();};
+  document.getElementById("hiddenVids").appendChild(el);
+  relinkList=relinkList.filter(x=>x!==ph);
+  try{await idbPut(ph.id,f);}catch(_){}
+ }
+ renderBin();renderAll();
+ if(relinkList.length)alert(`まだ${relinkList.length}件の動画が未読込です。残りのファイルも選んでください。`);
 }
 
 /* ========== クリップ操作 ========== */
@@ -361,6 +529,7 @@ document.addEventListener("keydown",e=>{
  else if((e.ctrlKey||e.metaKey)&&e.key==="c")copyClip();
  else if((e.ctrlKey||e.metaKey)&&e.key==="v")pasteClip();
  else if((e.ctrlKey||e.metaKey)&&e.key==="z"){e.preventDefault();doUndo();}
+ else if((e.ctrlKey||e.metaKey)&&e.key==="s"){e.preventDefault();saveProject();}
 });
 $("zoom").oninput=e=>{state.pxPerSec=+e.target.value;renderTimeline();};
 function updateZoomInfo(){
@@ -373,8 +542,11 @@ function updateZoomInfo(){
  }
  const w=Math.max(120,($("tlScroll").clientWidth||600)-110);
  const sec=w/state.pxPerSec;
- const n=sec>=10?Math.round(sec):+sec.toFixed(1);
- el.textContent=`約${n}秒ずつ表示`;
+ let txt;
+ if(sec>=120)txt=`約${Math.round(sec/60)}分ずつ表示`;
+ else if(sec>=60)txt=`約${(sec/60).toFixed(1)}分ずつ表示`;
+ else txt=`約${sec>=10?Math.round(sec):+sec.toFixed(1)}秒ずつ表示`;
+ el.textContent=txt;
  el.style.color="";
 }
 addEventListener("resize",updateZoomInfo);
@@ -402,6 +574,21 @@ function removeTrack(id){
  delete state.trackMuted[id];delete state.trackHidden[id];
  ensureMonitors();renderAll();
 }
+/* 隙間を左に詰める（選択中クリップのレイヤーのみ／未選択なら全映像レイヤー） */
+function packLeft(){
+ if(!state.clips.length){alert("タイムラインが空です");return;}
+ const c=sel();
+ const tracks=c?[c.track]:state.videoTracks.slice();
+ pushUndo();
+ for(const tr of tracks){
+  const cs=state.clips.filter(x=>x.track===tr).sort((a,b)=>a.start-b.start);
+  let t=0;
+  for(const x of cs){x.start=t;t+=x.duration;}
+ }
+ state.playhead=Math.max(0,Math.min(state.playhead,tlDur()-0.001));
+ seekAll();renderAll();
+}
+$("btnPackLeft").onclick=packLeft;
 
 /* ========== タイムライン描画 ========== */
 const tlInner=$("tlInner"),ruler=$("ruler"),playheadEl=$("playhead");
@@ -446,16 +633,7 @@ function renderTimeline(){
   const lane=tr.querySelector(".trackLane");lane.querySelectorAll(".clip").forEach(n=>n.remove());
   lane.style.width=(tlDur()*state.pxPerSec+300)+"px";
  });
- ruler.innerHTML="";
- const step=state.pxPerSec>120?1:state.pxPerSec>50?2:5;
- for(let t=0;t<tlDur()+10;t+=step){
-  const d=document.createElement("div");d.className="tick";d.style.left=(t*state.pxPerSec+110)+"px";d.textContent=fmt(t);ruler.appendChild(d);
- }
- const minorCands=[0.1,0.2,0.5,1,2];
- let minor=2;
- for(const s of minorCands){if(s*state.pxPerSec>=4){minor=s;break;}}
- ruler.style.setProperty("--minor",(minor*state.pxPerSec)+"px");
- ruler.style.width=(tlDur()*state.pxPerSec+410)+"px";
+ renderRuler();
  for(const c of state.clips){
   const tr=document.querySelector(`.track[data-track="${c.track}"] .trackLane`);if(!tr)continue;
   const d=document.createElement("div");
@@ -470,6 +648,30 @@ function renderTimeline(){
  $("tlInfo").textContent=`全長 ${fmt(tlDur())} / クリップ${state.clips.length}個`;
  updateZoomInfo();
 }
+function renderRuler(){
+ ruler.innerHTML="";
+ const w=tlDur();
+ const major=[0.1,0.2,0.5,1,2,5,10,15,30,60,120,300,600,1200];
+ let step=major.find(s=>s*state.pxPerSec>=60)||1200;
+ const minor=step/5;
+ ruler.style.setProperty("--minor",(minor*state.pxPerSec)+"px");
+ ruler.style.width=(w*state.pxPerSec+410)+"px";
+ const sc=$("tlScroll");
+ const vw=sc.clientWidth||800;
+ const leftSec=Math.max(0,(sc.scrollLeft-110)/state.pxPerSec);
+ const rightSec=Math.max(0,(sc.scrollLeft+vw-110)/state.pxPerSec);
+ const start=Math.floor(leftSec/step)*step;
+ const end=Math.min(w+step,rightSec+step*2);
+ for(let t=start;t<=end+1e-9;t+=step){
+  const tt=Math.max(0,t);
+  const d=document.createElement("div");d.className="tick";d.style.left=(tt*state.pxPerSec+110)+"px";d.textContent=fmt(tt);ruler.appendChild(d);
+ }
+}
+let rulerRaf=0;
+$("tlScroll").addEventListener("scroll",()=>{
+ if(rulerRaf)return;
+ rulerRaf=requestAnimationFrame(()=>{rulerRaf=0;renderRuler();});
+});
 function positionPlayhead(){playheadEl.style.left=(110+state.playhead*state.pxPerSec)+"px";}
 ruler.onpointerdown=e=>{
  const move=ev=>{const r=$("tlScroll").getBoundingClientRect();const x=ev.clientX-r.left+$("tlScroll").scrollLeft-110;state.playhead=clamp(x/state.pxPerSec,0,tlDur());seekAll();positionPlayhead();updateTime();};
@@ -885,6 +1087,36 @@ function pickMime(){
  return "";
 }
 /* 旧方式の音声グラフは廃止（中央モニター経由に一本化） */
+/* 録画した動画を PowerPoint に貼れる標準MP4へ変換（ffmpeg.wasm・初回のみネット必要） */
+async function toPowerPointMp4(blob,mime,fps,onStatus){
+ const ff=await ensureMtsFF(onStatus);
+ const isWebm=mime.includes("webm");
+ const inName=isWebm?"exp_in.webm":"exp_in.mp4";
+ const outName="exp_out.mp4";
+ onStatus&&onStatus("PowerPoint用MP4を準備中…");
+ await ff.writeFile(inName,new Uint8Array(await blob.arrayBuffer()));
+ const h=({progress})=>{if(progress>0&&progress<=1.01)onStatus&&onStatus("PowerPoint用MP4に変換中… "+Math.round(Math.min(progress,0.99)*100)+"%");};
+ ff.on("progress",h);
+ let code=-1;
+ try{
+  if(!isWebm){
+   try{
+    code=await ff.exec(["-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c","copy","-avoid_negative_ts","make_zero","-movflags","+faststart",outName]);
+   }catch(_){code=-1;}
+  }
+  if(code!==0){
+   try{await ff.deleteFile(outName);}catch(_){}
+   code=await ff.exec(["-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-r",String(fps||30),"-c:a","aac","-b:a","192k","-avoid_negative_ts","make_zero","-movflags","+faststart",outName]);
+  }
+  if(code!==0)throw new Error("ffmpeg exit "+code);
+  const data=await ff.readFile(outName);
+  if(!data||data.length<1024)throw new Error("empty output");
+  return new Blob([data],{type:"video/mp4"});
+ }finally{
+  try{ff.off&&ff.off("progress",h);}catch(_){}
+  for(const n of [inName,outName]){try{await ff.deleteFile(n);}catch(_){}}
+ }
+}
 $("btnExport").onclick=doExport;
 $("btnExpCancel").onclick=()=>{state.expCancel=true;};
 async function doExport(){
@@ -896,7 +1128,7 @@ async function doExport(){
  const mime=pickMime();
  if(!mime){alert("このブラウザは録画出力に対応していません（Chrome/Edge推奨）");return;}
  const isMp4=mime.includes("mp4");
- $("mp4note").textContent=isMp4?"MP4で出力します":"※このブラウザはMP4未対応→WebMで出力します";
+ $("mp4note").textContent=isMp4?"MP4で出力します（PowerPoint対応）":"WebMで録画→MP4に変換します";
  const wasPlaying=state.playing;state.playing=false;pauseAllHidden();
  const oldDir=state.playDir;state.playDir=1;
  // 中央モニターの音声グラフ（映像は可視video、音はここから収録）
@@ -948,14 +1180,27 @@ async function doExport(){
  if(monMix){try{monMix.gain.value=1;}catch(_){}}
  state.playhead=0;monKey="";driveMonitor();positionPlayhead();updateTime();
  if(state.expCancel){alert("出力を中止しました");return;}
- const blob=new Blob(chunks,{type:mime});
- const ext=isMp4?"mp4":"webm";
+ let outBlob=new Blob(chunks,{type:mime});
+ let ext=isMp4?"mp4":"webm";
+ let note="";
+ $("expBar").style.display="flex";$("btnExport").disabled=true;
+ $("expTxt").textContent="PowerPoint用MP4に変換中…";$("expFill").style.width="0%";
+ try{
+  await mtsQueue.catch(()=>{});
+  outBlob=await toPowerPointMp4(outBlob,mime,fps,m=>{$("expTxt").textContent=m;});
+  ext="mp4";
+ }catch(e){
+  console.warn("PowerPoint用変換に失敗",e);
+  note="\n※PowerPoint用の変換に失敗したため、録画したままの形式で保存しました（ネット接続を確認してください）。";
+ }finally{
+  $("expBar").style.display="none";$("btnExport").disabled=false;
+ }
  const a=document.createElement("a");
- a.href=URL.createObjectURL(blob);
+ a.href=URL.createObjectURL(outBlob);
  a.download=($("outName").value||"henshu")+`.${ext}`;
  a.click();
  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
- alert(isMp4?"MP4を出力しました！":"WebMで出力しました（このブラウザはMP4記録に未対応）。Chrome/Edge最新版ではMP4になります。");
+ alert((ext==="mp4"?"MP4を出力しました！（PowerPoint対応）":"WebMで出力しました（このブラウザはMP4記録に未対応）。")+note);
 }
 function wait(ms){return new Promise(r=>setTimeout(r,ms));}
 
@@ -964,7 +1209,7 @@ applyOutSize();
 renderAll();
 try{
  const m=pickMime();
- $("mp4note").textContent=m.includes("mp4")?"このブラウザはMP4出力可":"※MP4不可のブラウザ→WebMになります";
+ $("mp4note").textContent=m.includes("mp4")?"このブラウザはMP4出力可（PowerPoint対応）":"※MP4不可→出力時にMP4へ変換します";
 }catch(_){}
 </script>
 </body>
