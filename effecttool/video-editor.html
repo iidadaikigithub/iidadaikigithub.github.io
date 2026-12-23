@@ -154,7 +154,7 @@ kbd{background:#000;border:1px solid #555;border-radius:3px;padding:0 4px;font-s
     <div id="playhead"></div>
   </div></div>
 </div>
-<div id="help">使い方：①動画を開く→素材をクリックでV1に追加 ②<kbd>S</kbd>でカット・ドラッグで移動・端ドラッグで長さ調整 ③文字は「文字を追加」 ④逆再生・フェード・音ON/OFFは右のプロパティ ⑤MP4出力。⑥💾保存(JSON)で作業途中を保存できます（動画データはこのブラウザ内に保存され、同じブラウザなら読込時に自動復元。別PCでは動画を再選択）。カット後の隙間は「⇤ 左に詰める」を押した時だけ詰めます。出力MP4はPowerPointに貼れる標準形式へ自動変換します（初回のみネット必要）。mts/m2tsは初回のみネットで変換エンジンを取得して自動でMP4に変換します。通常の動画編集はオフラインで動作します（Chrome/Edge最新推奨）。</div>
+<div id="help">使い方：①動画を開く→素材をクリックでV1に追加 ②<kbd>S</kbd>でカット・ドラッグで移動・端ドラッグで長さ調整 ③文字は「文字を追加」 ④逆再生・フェード・音ON/OFFは右のプロパティ ⑤MP4出力。⑥💾保存(JSON)で作業途中を保存できます（動画データはこのブラウザ内に保存され、同じブラウザなら読込時に自動復元。別PCでは動画を再選択）。カット後の隙間は「⇤ 左に詰める」を押した時だけ詰めます。出力MP4はPowerPointに貼れる標準形式へ自動変換します（変換エンジンは同梱のためオフラインで動作。なければ自動でネットから取得）。mts/m2tsは自動でMP4に変換して読み込みます。通常の動画編集はオフラインで動作します（Chrome/Edge最新推奨）。</div>
 <div id="hiddenVids" style="position:fixed;right:4px;bottom:4px;width:6px;height:6px;opacity:0.05;pointer-events:none"></div>
 
 <script>
@@ -176,6 +176,18 @@ function pushUndo(){state.undo.push(JSON.stringify(state.clips));if(state.undo.l
 function doUndo(){if(!state.undo.length)return;state.clips=JSON.parse(state.undo.pop());if(state.selectedUid&&!state.clips.find(c=>c.uid===state.selectedUid))state.selectedUid=null;renderAll();}
 function sel(){return state.clips.find(c=>c.uid===state.selectedUid)||null;}
 function srcOf(c){return state.sources.find(s=>s.id===c.sourceId)||null;}
+/* 録画由来のblob等でdurationがInfinityになる素材を修復（シークで長さを確定させる） */
+function fixInfDuration(s,el){
+ try{
+  const upd=()=>{ if(isFinite(el.duration)&&el.duration>0){ if(s.duration!==el.duration){s.duration=el.duration;renderBin();} return true; } return false; };
+  if(upd())return;
+  let tries=0;
+  const onS=()=>{ if(upd())return; if(++tries<3){ try{el.currentTime=1e7;}catch(_){} } };
+  el.addEventListener("durationchange",onS);
+  el.addEventListener("seeked",onS);
+  try{el.currentTime=1e7;}catch(_){}
+ }catch(_){}
+}
 
 /* ========== 素材読み込み ========== */
 $("btnOpen").onclick=()=>$("fileInput").click();
@@ -191,7 +203,7 @@ function addFiles(files){
   const el=document.createElement("video");
   el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
   const s={id:"s"+Date.now()+"_"+Math.floor(Math.random()*1e5),name:f.name,url,el,blob:f,duration:0,width:0,height:0,error:""};
-  el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;renderBin();};
+  el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;fixInfDuration(s,el);renderBin();};
   el.onerror=()=>{s.error="この形式は再生できません（コーデック未対応の可能性）。MTS/M2TSの場合は同フォルダの mts2mp4.html でMP4に変換してください。";renderBin();};
   document.getElementById("hiddenVids").appendChild(el);
   state.sources.push(s);
@@ -211,18 +223,57 @@ async function mtsFetchBlobURL(url,mime,onProg){
  for(;;){const r=await rd.read();if(r.done)break;chunks.push(r.value);recv+=r.value.length;onProg(recv);}
  return URL.createObjectURL(new Blob(chunks,{type:mime}));
 }
-function mtsLoadScript(src){
+function mtsLoadScriptTag(src){
  return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("script load failed"));document.head.appendChild(s);});
+}
+function b64ToBlobURL(b64,mime){
+ const bin=atob(b64),len=bin.length,buf=new Uint8Array(len);
+ for(let i=0;i<len;i++)buf[i]=bin.charCodeAt(i);
+ return URL.createObjectURL(new Blob([buf],{type:mime}));
+}
+/* 同梱の変換エンジン（ffmpegフォルダ）をオフラインで使う */
+async function ensureFFLocal(onStatus){
+ onStatus&&onStatus("同梱の変換エンジンを読み込み中…");
+ await mtsLoadScriptTag("./ffmpeg/ffmpeg.js");
+ const FF=window.FFmpegWASM&&window.FFmpegWASM.FFmpeg;
+ if(!FF)throw new Error("bundled ffmpeg.js missing");
+ const base=location.href.replace(/[^/]*$/,"");
+ let coreURL,wasmURL,workerURL;
+ if(/^file:/i.test(location.protocol)){
+  /* file://ではfetch不可のため、同梱JS(base64埋め込み)→Blob URLで渡す */
+  const parts=[["ffmpeg-worker-b64.js","__FF_WORKER_B64"],["ffmpeg-core-b64.js","__FF_CORE_B64"],["ffmpeg-wasm-b64.js","__FF_WASM_B64"]];
+  for(const [f,key] of parts){
+   if(!window[key])await mtsLoadScriptTag("./ffmpeg/"+f);
+   if(!window[key])throw new Error("bundled "+f+" missing");
+  }
+  workerURL=b64ToBlobURL(window.__FF_WORKER_B64,"text/javascript");
+  coreURL=b64ToBlobURL(window.__FF_CORE_B64,"text/javascript");
+  wasmURL=b64ToBlobURL(window.__FF_WASM_B64,"application/wasm");
+  window.__FF_WORKER_B64=null;window.__FF_CORE_B64=null;window.__FF_WASM_B64=null;
+ }else{
+  /* http(s)等の同一オリジン配信なら直接URLでOK */
+  workerURL=base+"ffmpeg/814.ffmpeg.js";
+  coreURL=base+"ffmpeg/ffmpeg-core.js";
+  wasmURL=base+"ffmpeg/ffmpeg-core.wasm";
+ }
+ onStatus&&onStatus("変換エンジンを起動中…");
+ const f=new FF();
+ await f.load({coreURL,wasmURL,classWorkerURL:workerURL});
+ return f;
 }
 function ensureMtsFF(onStatus){
  if(mtsFF)return Promise.resolve(mtsFF);
  if(mtsLoadP)return mtsLoadP;
  mtsLoadP=(async()=>{
+  /* まず同梱版（オフライン・ネット不要）。だめならCDNから取得 */
+  try{
+   const f=await ensureFFLocal(onStatus);mtsFF=f;return f;
+  }catch(localErr){console.warn("同梱ffmpegが使えないためCDNから取得します",localErr);}
   let lastErr=null;
   for(const cdn of MTS_CDN){
    try{
     onStatus&&onStatus("変換エンジンを準備中…（初回のみネット必要）");
-    if(!window.FFmpegWASM)await mtsLoadScript(cdn.lib+"/ffmpeg.js");
+    if(!window.FFmpegWASM)await mtsLoadScriptTag(cdn.lib+"/ffmpeg.js");
     const FF=window.FFmpegWASM&&window.FFmpegWASM.FFmpeg;if(!FF)throw new Error("FFmpeg not found");
     onStatus&&onStatus("変換エンジンをダウンロード中… 約30MB（初回のみ）");
     const recv={v:0};
@@ -284,7 +335,7 @@ function addMtsFile(f){
    const el=document.createElement("video");
    el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
    s.url=url;s.el=el;s.convMsg="";
-   el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;renderBin();};
+   el.onloadedmetadata=()=>{s.duration=el.duration||0;s.width=el.videoWidth;s.height=el.videoHeight;fixInfDuration(s,el);renderBin();};
    el.onerror=()=>{s.error="変換後のMP4も再生できませんでした。";renderBin();};
    document.getElementById("hiddenVids").appendChild(el);
    renderBin();
@@ -308,7 +359,7 @@ function renderBin(){
  for(const s of state.sources){
   const d=document.createElement("div");d.className="src";d.title="「追加」でタイムライン末尾に追加。サムネはそのまま試し再生できます";
   if(s.convMsg){
-   d.title="MTS/M2TSは自動でMP4に変換してから読み込みます（初回のみネット必要）";
+   d.title="MTS/M2TSは自動でMP4に変換してから読み込みます（変換エンジン同梱のためオフラインで動作）";
    d.innerHTML=`<div class="nm">${s.name}</div><div class="du" id="convstat_${s.id}" style="white-space:normal">⏳ ${s.convMsg}</div>`;
    box.appendChild(d);continue;
   }
@@ -396,7 +447,7 @@ function makeVideoSource(meta,blob){
  const el=document.createElement("video");
  el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
  const s={id:meta.id,name:meta.name,url,el,blob,duration:meta.duration||0,width:meta.width||0,height:meta.height||0,error:"",convMsg:""};
- el.onloadedmetadata=()=>{s.duration=el.duration||s.duration;s.width=el.videoWidth||s.width;s.height=el.videoHeight||s.height;renderBin();};
+ el.onloadedmetadata=()=>{s.duration=el.duration||s.duration;s.width=el.videoWidth||s.width;s.height=el.videoHeight||s.height;fixInfDuration(s,el);renderBin();};
  el.onerror=()=>{s.error="この形式は再生できません（コーデック未対応の可能性）。";renderBin();};
  document.getElementById("hiddenVids").appendChild(el);
  return s;
@@ -467,7 +518,7 @@ async function relinkFiles(files){
   const el=document.createElement("video");
   el.src=url;el.preload="auto";el.muted=true;el.playsInline=true;el.volume=1;
   ph.url=url;ph.el=el;ph.blob=f;ph.error="";
-  el.onloadedmetadata=()=>{ph.duration=el.duration||ph.duration;ph.width=el.videoWidth||ph.width;ph.height=el.videoHeight||ph.height;renderBin();};
+  el.onloadedmetadata=()=>{ph.duration=el.duration||ph.duration;ph.width=el.videoWidth||ph.width;ph.height=el.videoHeight||ph.height;fixInfDuration(ph,el);renderBin();};
   el.onerror=()=>{ph.error="この形式は再生できません。";renderBin();};
   document.getElementById("hiddenVids").appendChild(el);
   relinkList=relinkList.filter(x=>x!==ph);
@@ -481,6 +532,7 @@ async function relinkFiles(files){
 function endTime(){return tlDur();}
 function addVideoClip(sourceId,track){
  const s=state.sources.find(x=>x.id===sourceId);if(!s||!s.duration){alert("動画の読み込みがまだ終わっていません。数秒待ってからどうぞ。");return;}
+ if(!isFinite(s.duration)){alert("動画の長さが取得できません。もう一度「動画を開く」から追加してください。");return;}
  pushUndo();
  const c={uid:uidC++,kind:"video",sourceId,track:track||"v1",start:endTime()===5&&state.clips.length===0?0:endTime(),
   duration:s.duration,offset:0,reversed:false,muted:false,volume:1,fadeIn:0,fadeOut:0,fadeStyle:"alpha",opacity:1,scale:1,posX:0,posY:0};
@@ -1099,15 +1151,10 @@ async function toPowerPointMp4(blob,mime,fps,onStatus){
  ff.on("progress",h);
  let code=-1;
  try{
-  if(!isWebm){
-   try{
-    code=await ff.exec(["-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c","copy","-avoid_negative_ts","make_zero","-movflags","+faststart",outName]);
-   }catch(_){code=-1;}
-  }
-  if(code!==0){
-   try{await ff.deleteFile(outName);}catch(_){}
-   code=await ff.exec(["-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-r",String(fps||30),"-c:a","aac","-b:a","192k","-avoid_negative_ts","make_zero","-movflags","+faststart",outName]);
-  }
+  /* 録画データはタイムスタンプ等に癖があるため、PowerPointが確実に再生できる
+     標準形式になるよう必ず再エンコードする（-c copyは使わない） */
+  code=await ff.exec(["-fflags","+genpts","-i",inName,"-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p","-r",String(fps||30),"-c:a","aac","-b:a","192k","-avoid_negative_ts","make_zero","-movflags","+faststart",outName]);
+  if(code!==0)throw new Error("ffmpeg exit "+code);
   if(code!==0)throw new Error("ffmpeg exit "+code);
   const data=await ff.readFile(outName);
   if(!data||data.length<1024)throw new Error("empty output");
@@ -1122,15 +1169,32 @@ $("btnExpCancel").onclick=()=>{state.expCancel=true;};
 async function doExport(){
  if(!state.clips.length){alert("タイムラインが空です");return;}
  if(state.exporting)return;
+ const dur=tlDur();
+ if(!isFinite(dur)){alert("長さが不明な素材があります。出力できません。素材を開き直してください。");return;}
  applyOutSize();
  const W=canvas.width,H=canvas.height,fps=+$("outFps").value||30;
- const dur=tlDur();
  const mime=pickMime();
  if(!mime){alert("このブラウザは録画出力に対応していません（Chrome/Edge推奨）");return;}
  const isMp4=mime.includes("mp4");
  $("mp4note").textContent=isMp4?"MP4で出力します（PowerPoint対応）":"WebMで録画→MP4に変換します";
  const wasPlaying=state.playing;state.playing=false;pauseAllHidden();
  const oldDir=state.playDir;state.playDir=1;
+ $("expBar").style.display="flex";$("btnExport").disabled=true;
+ $("expTxt").textContent="準備中…";$("expFill").style.width="0%";
+ // 初期シーク＋最初の1枚を先に描く（古いサイズの残像が録画の最初に入るのを防ぐ）
+ state.playhead=0;monKey="";driveMonitor();await waitSeekReady();await wait(600);
+ // 動画クリップがある場合、モニターが描ける状態になるまで待つ（最大5秒）
+ let firstDrawn=false;
+ for(let i=0;i<25;i++){
+  driveMonitor();await waitSeekReady();
+  drawExportFrame(W,H,0);
+  const vids=activeAt(0).filter(c=>c.kind==="video");
+  if(!vids.length){firstDrawn=true;break;}
+  const ready=vids.every(c=>{const el=monEls[c.track];return el&&el.readyState>=2&&el.videoWidth>0;});
+  if(ready){firstDrawn=true;break;}
+  await wait(200);
+ }
+ if(!firstDrawn)console.warn("書き出し: 最初のフレームが描けていない可能性があります");
  // 中央モニターの音声グラフ（映像は可視video、音はここから収録）
  let comboStream=canvas.captureStream(fps);
  let dest=null;
@@ -1143,43 +1207,45 @@ async function doExport(){
   const atracks=dest.stream.getAudioTracks();
   if(atracks.length)comboStream=new MediaStream([...comboStream.getVideoTracks(),...atracks]);
  }catch(err){console.warn(err);}
+ const br=clamp(Math.round(W*H*fps*0.14),4000000,40000000);
  let rec;
- try{rec=new MediaRecorder(comboStream,{mimeType:mime,videoBitsPerSecond:8000000});}
+ try{rec=new MediaRecorder(comboStream,{mimeType:mime,videoBitsPerSecond:br});}
  catch(err){rec=new MediaRecorder(comboStream);}
  const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
  const done=new Promise(res=>rec.onstop=res);
- // 初期シーク
- state.playhead=0;monKey="";driveMonitor();await waitSeekReady();await wait(800);
  state.exporting=true;state.playing=true;state.expCancel=false;
- $("expBar").style.display="flex";$("btnExport").disabled=true;
+ $("expTxt").textContent="出力中 0%";
  rec.start(250);
  const t0=performance.now();
  await new Promise(resolve=>{
-  async function frame(){
+  function frame(){
    if(state.expCancel){resolve();return;}
    const el=(performance.now()-t0)/1000;
    state.playhead=Math.min(el,dur);
    // モニター駆動（V1/V2の可視videoで確実に絵を出す）＋書出し合成
    driveMonitor();
    applyLayerAudio();
-   await waitSeekReady();
-   drawExportFrame(W,H,state.playhead);
-   const p=state.playhead/dur;
-   $("expFill").style.width=(p*100)+"%";$("expTxt").textContent=`出力中 ${(p*100).toFixed(0)}% ${fmt(state.playhead)}/${fmt(dur)}`;
-   positionPlayhead();updateTime();
-   if(state.playhead>=dur-0.001)resolve();
-   else requestAnimationFrame(frame);
+   waitSeekReady().then(()=>{
+    drawExportFrame(W,H,state.playhead);
+    const p=state.playhead/dur;
+    let txt=`出力中 ${(p*100).toFixed(0)}% ${fmt(state.playhead)}/${fmt(dur)}`;
+    if(document.hidden)txt+=" ／⚠ このタブが非表示です！タブを開いたままにしてください";
+    $("expFill").style.width=(p*100)+"%";$("expTxt").textContent=txt;
+    positionPlayhead();updateTime();
+    if(state.playhead>=dur-0.001)resolve();
+    else setTimeout(frame,15); // requestAnimationFrameはタブ非表示で止まるためsetTimeoutで駆動
+   });
   }
-  requestAnimationFrame(frame);
+  frame();
  });
  await wait(400);
  try{rec.stop();}catch(_){}
  await done;
- state.exporting=false;state.playing=false;state.playDir=oldDir;$("btnPlay").textContent="▶ 再生";$("expBar").style.display="none";$("btnExport").disabled=false;
+ state.exporting=false;state.playing=false;state.playDir=oldDir;$("btnPlay").textContent="▶ 再生";
  pauseAllHidden();
  if(monMix){try{monMix.gain.value=1;}catch(_){}}
  state.playhead=0;monKey="";driveMonitor();positionPlayhead();updateTime();
- if(state.expCancel){alert("出力を中止しました");return;}
+ if(state.expCancel){$("expBar").style.display="none";$("btnExport").disabled=false;alert("出力を中止しました");return;}
  let outBlob=new Blob(chunks,{type:mime});
  let ext=isMp4?"mp4":"webm";
  let note="";
@@ -1191,7 +1257,7 @@ async function doExport(){
   ext="mp4";
  }catch(e){
   console.warn("PowerPoint用変換に失敗",e);
-  note="\n※PowerPoint用の変換に失敗したため、録画したままの形式で保存しました（ネット接続を確認してください）。";
+  note="\n※PowerPoint用の変換に失敗したため、録画したままの形式で保存しました（ネット接続を確認してください）。この形式は環境によっては再生できないことがあります。";
  }finally{
   $("expBar").style.display="none";$("btnExport").disabled=false;
  }
@@ -1200,7 +1266,8 @@ async function doExport(){
  a.download=($("outName").value||"henshu")+`.${ext}`;
  a.click();
  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
- alert((ext==="mp4"?"MP4を出力しました！（PowerPoint対応）":"WebMで出力しました（このブラウザはMP4記録に未対応）。")+note);
+ alert((ext==="mp4"?"MP4を出力しました！（PowerPoint対応）":"WebMで出力しました（このブラウザはMP4記録に未対応）。")
+  +`\n長さ ${fmt(dur)} ／ サイズ ${(outBlob.size/1048576).toFixed(1)}MB`+note);
 }
 function wait(ms){return new Promise(r=>setTimeout(r,ms));}
 
