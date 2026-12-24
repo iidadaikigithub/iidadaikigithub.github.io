@@ -676,43 +676,76 @@ function createShatterEffect(x, y, color){
   ga.classList.add("shake");
 }
 
-function createFallingShatterEffect(x, y, color){
+function createFallingShatterEffect(rect, color){
   const gameArea = document.getElementById("gameArea");
   const areaRect = gameArea.getBoundingClientRect();
-  const originX = x - areaRect.left;
-  const originY = y - areaRect.top;
+  const originX = rect.left - areaRect.left;
+  const originY = rect.top - areaRect.top;
   const colors = [color,"#fff","#ff0","#f0f","#0ff"];
 
-  for(let i=0;i<30;i++){
+  for(let i=0;i<120;i++){
     const piece = document.createElement("div");
-    const size = 3 + Math.random()*6;
+    const size = 4 + Math.random()*9;
     const pieceColor = colors[Math.floor(Math.random()*colors.length)];
     piece.style.cssText = `
-      position:absolute; width:${size}px; height:${size*1.4}px;
-      background:${pieceColor}; left:${originX}px; top:${originY}px;
+      position:absolute; width:${size}px; height:${size*1.5}px;
+      background:${pieceColor};
+      left:${originX+Math.random()*rect.width}px;
+      top:${originY+Math.random()*rect.height}px;
       pointer-events:none; z-index:5000;
+      box-shadow:0 0 7px ${pieceColor};
       clip-path:polygon(0 0,100% 15%,75% 100%,10% 80%);
     `;
     gameArea.appendChild(piece);
 
-    const dx = (Math.random()-0.5)*100;
-    const dy = 100 + Math.random()*180;
+    const dx = (Math.random()-0.5)*150;
+    const dy = 140 + Math.random()*260;
     piece.animate([
       { transform:'translate(0,0) rotate(0deg) scale(1)', opacity:1 },
       { transform:`translate(${dx*0.3}px,${dy*0.25}px) rotate(${Math.random()*240-120}deg)`, opacity:1, offset:0.3 },
       { transform:`translate(${dx}px,${dy}px) rotate(${Math.random()*720-360}deg) scale(0.5)`, opacity:0 }
-    ], { duration:650+Math.random()*350, easing:'ease-in', fill:'forwards' });
+    ], { duration:850+Math.random()*500, easing:'ease-in', fill:'forwards' });
 
-    setTimeout(()=>piece.remove(), 1100);
+    setTimeout(()=>piece.remove(), 1450);
   }
 }
 
-function createDashEffect(note){
+function createDashEffect(note, rect, color){
+  const gameArea = document.getElementById("gameArea");
+  const areaRect = gameArea.getBoundingClientRect();
+  const originX = rect.left - areaRect.left;
+  const originY = rect.top - areaRect.top;
+  const colors = [color,"#fff","#ff0","#f0f","#0ff"];
+
+  for(let i=0;i<100;i++){
+    const particle = document.createElement("div");
+    const size = 4 + Math.random()*9;
+    const particleColor = colors[Math.floor(Math.random()*colors.length)];
+    particle.style.cssText = `
+      position:absolute; width:${size}px; height:${size}px;
+      background:${particleColor};
+      left:${originX+Math.random()*rect.width}px;
+      top:${originY+Math.random()*rect.height}px;
+      pointer-events:none; z-index:5000;
+      border-radius:50%;
+      box-shadow:0 0 8px ${particleColor};
+    `;
+    gameArea.appendChild(particle);
+
+    const dx = -140 - Math.random()*420;
+    const dy = (Math.random()-0.5)*150;
+    particle.animate([
+      { transform:'translate(0,0) scale(1)', opacity:1 },
+      { transform:`translate(${dx}px,${dy}px) scale(0.2)`, opacity:0 }
+    ], { duration:300+Math.random()*400, easing:'ease-out', fill:'forwards' });
+    setTimeout(()=>particle.remove(), 800);
+  }
+
   const dash = note.cloneNode();
   dash.style.visibility = "visible";
   dash.style.transition = "none";
   dash.style.zIndex = "5000";
-  document.getElementById("gameArea").appendChild(dash);
+  gameArea.appendChild(dash);
 
   const animation = dash.animate([
     { transform:'translateY(-50%) scale(1)', opacity:1 },
@@ -759,9 +792,9 @@ function hitNote(hit, playerIdx){
       },250);
 
       if(effect === "2"){
-        createFallingShatterEffect(cx, cy, player.color);
+        createFallingShatterEffect(rect, player.color);
       } else {
-        createDashEffect(note);
+        createDashEffect(note, rect, player.color);
       }
     }
   }
