@@ -676,37 +676,47 @@ function createShatterEffect(x, y, color){
   ga.classList.add("shake");
 }
 
-function createFallingShatterEffect(rect, color){
+function createGrowingHitEffect(note, rect, color){
   const gameArea = document.getElementById("gameArea");
   const areaRect = gameArea.getBoundingClientRect();
   const originX = rect.left - areaRect.left;
   const originY = rect.top - areaRect.top;
   const colors = [color,"#fff","#ff0","#f0f","#0ff"];
 
-  for(let i=0;i<120;i++){
-    const piece = document.createElement("div");
-    const size = 4 + Math.random()*9;
-    const pieceColor = colors[Math.floor(Math.random()*colors.length)];
-    piece.style.cssText = `
-      position:absolute; width:${size}px; height:${size*1.5}px;
-      background:${pieceColor};
-      left:${originX+Math.random()*rect.width}px;
-      top:${originY+Math.random()*rect.height}px;
-      pointer-events:none; z-index:5000;
-      box-shadow:0 0 7px ${pieceColor};
-      clip-path:polygon(0 0,100% 15%,75% 100%,10% 80%);
+  const hit = note.cloneNode();
+  hit.style.visibility = "visible";
+  hit.style.transition = "none";
+  hit.style.zIndex = "5001";
+  hit.style.filter = `drop-shadow(0 0 20px ${color})`;
+  gameArea.appendChild(hit);
+  const hitAnimation = hit.animate([
+    { transform:'translateY(-50%) scale(1)', opacity:1, filter:`drop-shadow(0 0 8px ${color}) brightness(1)` },
+    { transform:'translateY(-50%) scale(2.4)', opacity:0, filter:`drop-shadow(0 0 36px ${color}) brightness(2)` }
+  ], { duration:320, easing:'cubic-bezier(.2,.8,.3,1)', fill:'forwards' });
+  hitAnimation.onfinish = ()=>hit.remove();
+
+  const centerX = originX + rect.width/2;
+  const centerY = originY + rect.height/2;
+  for(let i=0;i<90;i++){
+    const particle = document.createElement("div");
+    const size = 5 + Math.random()*9;
+    const particleColor = colors[Math.floor(Math.random()*colors.length)];
+    const left = originX + Math.random()*rect.width;
+    const top = originY + Math.random()*rect.height;
+    const angle = Math.atan2(top-centerY,left-centerX) + (Math.random()-0.5)*0.8;
+    const distance = 90 + Math.random()*220;
+    particle.style.cssText = `
+      position:absolute; width:${size}px; height:${size}px;
+      left:${left}px; top:${top}px; background:${particleColor};
+      pointer-events:none; z-index:5000; border-radius:50%;
+      box-shadow:0 0 10px ${particleColor};
     `;
-    gameArea.appendChild(piece);
-
-    const dx = (Math.random()-0.5)*150;
-    const dy = 140 + Math.random()*260;
-    piece.animate([
-      { transform:'translate(0,0) rotate(0deg) scale(1)', opacity:1 },
-      { transform:`translate(${dx*0.3}px,${dy*0.25}px) rotate(${Math.random()*240-120}deg)`, opacity:1, offset:0.3 },
-      { transform:`translate(${dx}px,${dy}px) rotate(${Math.random()*720-360}deg) scale(0.5)`, opacity:0 }
-    ], { duration:850+Math.random()*500, easing:'ease-in', fill:'forwards' });
-
-    setTimeout(()=>piece.remove(), 1450);
+    gameArea.appendChild(particle);
+    particle.animate([
+      { transform:'translate(0,0) scale(1)', opacity:1 },
+      { transform:`translate(${Math.cos(angle)*distance}px,${Math.sin(angle)*distance}px) rotate(${Math.random()*540}deg) scale(0)`, opacity:0 }
+    ], { duration:350+Math.random()*350, easing:'ease-out', fill:'forwards' });
+    setTimeout(()=>particle.remove(), 750);
   }
 }
 
@@ -792,7 +802,7 @@ function hitNote(hit, playerIdx){
       },250);
 
       if(effect === "2"){
-        createFallingShatterEffect(rect, player.color);
+        createGrowingHitEffect(note, rect, player.color);
       } else {
         createDashEffect(note, rect, player.color);
       }
@@ -1183,7 +1193,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   ヒット演出：
   <select id="hitEffectSelect">
     <option value="1">1: パーティクル</option>
-    <option value="2">2: 砕けて落下</option>
+    <option value="2">2: 大きくなって消える</option>
     <option value="3">3: 左へダッシュ</option>
   </select>
 
