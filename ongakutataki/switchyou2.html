@@ -676,6 +676,51 @@ function createShatterEffect(x, y, color){
   ga.classList.add("shake");
 }
 
+function createFallingShatterEffect(x, y, color){
+  const gameArea = document.getElementById("gameArea");
+  const areaRect = gameArea.getBoundingClientRect();
+  const originX = x - areaRect.left;
+  const originY = y - areaRect.top;
+  const colors = [color,"#fff","#ff0","#f0f","#0ff"];
+
+  for(let i=0;i<30;i++){
+    const piece = document.createElement("div");
+    const size = 3 + Math.random()*6;
+    const pieceColor = colors[Math.floor(Math.random()*colors.length)];
+    piece.style.cssText = `
+      position:absolute; width:${size}px; height:${size*1.4}px;
+      background:${pieceColor}; left:${originX}px; top:${originY}px;
+      pointer-events:none; z-index:5000;
+      clip-path:polygon(0 0,100% 15%,75% 100%,10% 80%);
+    `;
+    gameArea.appendChild(piece);
+
+    const dx = (Math.random()-0.5)*100;
+    const dy = 100 + Math.random()*180;
+    piece.animate([
+      { transform:'translate(0,0) rotate(0deg) scale(1)', opacity:1 },
+      { transform:`translate(${dx*0.3}px,${dy*0.25}px) rotate(${Math.random()*240-120}deg)`, opacity:1, offset:0.3 },
+      { transform:`translate(${dx}px,${dy}px) rotate(${Math.random()*720-360}deg) scale(0.5)`, opacity:0 }
+    ], { duration:650+Math.random()*350, easing:'ease-in', fill:'forwards' });
+
+    setTimeout(()=>piece.remove(), 1100);
+  }
+}
+
+function createDashEffect(note){
+  const dash = note.cloneNode();
+  dash.style.visibility = "visible";
+  dash.style.transition = "none";
+  dash.style.zIndex = "5000";
+  document.getElementById("gameArea").appendChild(dash);
+
+  const animation = dash.animate([
+    { transform:'translateY(-50%) scale(1)', opacity:1 },
+    { transform:'translate(-110vw,-50%) scaleX(1.2)', opacity:0 }
+  ], { duration:220, easing:'cubic-bezier(.1,.8,.2,1)', fill:'forwards' });
+  animation.onfinish = ()=>dash.remove();
+}
+
 function hitNote(hit, playerIdx){
   const player = players[playerIdx];
 
@@ -696,10 +741,29 @@ function hitNote(hit, playerIdx){
   }, 200);
 
   if(hit.element){
+    const note = hit.element;
     const rect = hit.element.getBoundingClientRect();
     const cx = rect.left + rect.width/2;
     const cy = rect.top + rect.height/2;
-    createShatterEffect(cx, cy, player.color);
+    const effect = document.getElementById("hitEffectSelect").value;
+
+    if(effect === "1"){
+      createShatterEffect(cx, cy, player.color);
+    } else {
+      note.style.visibility = "hidden";
+      setTimeout(()=>{
+        const anotherPlayerCanHit = players.some(p=>!p.hitNoteIds.has(hit._index));
+        if(note.isConnected && audio && audio.currentTime <= hit.time + 0.3 && anotherPlayerCanHit){
+          note.style.visibility = "visible";
+        }
+      },250);
+
+      if(effect === "2"){
+        createFallingShatterEffect(cx, cy, player.color);
+      } else {
+        createDashEffect(note);
+      }
+    }
   }
 }
 
@@ -1081,6 +1145,13 @@ document.addEventListener('DOMContentLoaded', ()=>{
     <option value="yellow">黄色</option>
     <option value="blue">青</option>
     <option value="lime">緑</option>
+  </select>
+
+  ヒット演出：
+  <select id="hitEffectSelect">
+    <option value="1">1: パーティクル</option>
+    <option value="2">2: 砕けて落下</option>
+    <option value="3">3: 左へダッシュ</option>
   </select>
 
   <button onclick="startGame()" style="background:#e94560;color:white;font-weight:bold">合奏スタート</button>
