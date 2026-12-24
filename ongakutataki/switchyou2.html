@@ -988,10 +988,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
   });
 
   document.addEventListener('keydown', (e) => {
-    if(e.key === 'Enter'){
-      if(e.repeat || e.target.closest('button, select, a, input, textarea, #playerSelectOverlay')) return;
+    if(e.key === 'Enter' && audio && document.getElementById("resultOverlay").style.display !== "flex"){
       e.preventDefault();
-      judge(0);
+      if(!e.repeat) judge(0);
       return;
     }
     if(e.key === 'a' || e.key === 'A' || e.key === 'b' || e.key === 'B'){
