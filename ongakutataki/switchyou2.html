@@ -367,12 +367,15 @@ const songs = [
   {file:"塔の上のラプンツェル.mp3",name:"塔の上のラプンツェル"},
   {file:"きらきらポン.mp3",name:"きらきらポン"},
   {file:"usa.mp3",name:"USA"},
-  {file:"ゆうき.mp3",name:"ゆうき"}
+  {file:"ゆうき.mp3",name:"ゆうき"},
+  {file:"Paint It, Black - The Rolling Stones.mp3",name:"Paint It, Black - The Rolling Stones"},
+  {file:"Basket Case - Green Day.mp3",name:"Basket Case - Green Day"},
+  {file:"Queen - We Will Rock You.mp3",name:"Queen - We Will Rock You"}
 ];
 
 const soundNames = [
   "mara","naruko","suzu","tan","tc","tr","wb",
-  "red","orange","yellow","green","blue","indigo","purple"
+  "red","orange","yellow","green","blue","indigo","purple","kutu"
 ];
 const soundCache = {};
 
@@ -384,6 +387,10 @@ let players = [];
 
 const playerColors = ["#FF4757","#3742FA","#2ED573","#FFA502"];
 const playerColorNames = ["#ff4757","#3742fa","#2ed573","#ffa502"];
+
+function iconURL(name){
+  return baseIconURL + name + (name === "kutu" ? ".svg" : ".png");
+}
 
 function createPlayers(count){
   players = [];
@@ -552,7 +559,7 @@ function animate(){
 
       if(diff < lookAhead && !hit.rendered){
         const img = document.createElement("img");
-        img.src = baseIconURL + hit.type + ".png";
+        img.src = iconURL(hit.type);
         img.className = "note";
         img.style.left = (window.innerWidth + 50) + "px";
         document.getElementById("gameArea").appendChild(img);
@@ -981,6 +988,12 @@ document.addEventListener('DOMContentLoaded', ()=>{
   });
 
   document.addEventListener('keydown', (e) => {
+    if(e.key === 'Enter'){
+      if(e.repeat || e.target.closest('button, select, a, input, textarea, #playerSelectOverlay')) return;
+      e.preventDefault();
+      judge(0);
+      return;
+    }
     if(e.key === 'a' || e.key === 'A' || e.key === 'b' || e.key === 'B'){
       if(playerCount >= 3){
         e.preventDefault();

@@ -168,7 +168,10 @@ const songs=[
   {file:"塔の上のラプンツェル.mp3",name:"塔の上のラプンツェル"},
   {file:"きらきらポン.mp3",name:"きらきらポン"},
   {file:"usa.mp3",name:"USA"},
-  {file:"ゆうき.mp3",name:"ゆうき"}
+  {file:"ゆうき.mp3",name:"ゆうき"},
+  {file:"Paint It, Black - The Rolling Stones.mp3",name:"Paint It, Black - The Rolling Stones"},
+  {file:"Basket Case - Green Day.mp3",name:"Basket Case - Green Day"},
+  {file:"Queen - We Will Rock You.mp3",name:"Queen - We Will Rock You"}
 ];
 
 let selectedSong=null;
@@ -177,7 +180,7 @@ let holdInterval=null;
 
 const soundNames=[
   "mara","naruko","suzu","tan","tc","tr","wb",
-  "red","orange","yellow","green","blue","indigo","purple"
+  "red","orange","yellow","green","blue","indigo","purple","kutu"
 ];
 const soundCache={};
 
@@ -300,7 +303,7 @@ function addMarker(name){
   const percent=audio.currentTime/audio.duration*100;
 
   const marker=document.createElement("img");
-  marker.src=baseIconURL+name+".png";
+  marker.src=baseIconURL+name+(name==="kutu"?".svg":".png");
   marker.className="marker";
   marker.style.left=percent+"%";
   bar.appendChild(marker);
@@ -419,6 +422,9 @@ window.stopRecording=stopRecording;
 <img src="https://iidadaikigithub.github.io/ongakutataki/icons/tan.png" 
      onmousedown="pressStart('tan',this)" onmouseup="pressEnd()" onmouseleave="pressEnd()"
      ontouchstart="pressStart('tan',this,event)" ontouchend="pressEnd()" ontouchcancel="pressEnd()">
+<img src="https://iidadaikigithub.github.io/ongakutataki/icons/kutu.svg" alt="靴"
+     onmousedown="pressStart('kutu',this)" onmouseup="pressEnd()" onmouseleave="pressEnd()"
+     ontouchstart="pressStart('kutu',this,event)" ontouchend="pressEnd()" ontouchcancel="pressEnd()">
 
 <div class="break"></div>
 
