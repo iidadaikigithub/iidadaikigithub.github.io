@@ -22,14 +22,27 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .images::-webkit-scrollbar-thumb{background:#0f3460;border-radius:3px}
 .thumb{width:64px;height:64px;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer;transition:border-color .2s,transform .2s}
 .thumb:hover{transform:scale(1.08)}
-.thumb.selected{border-color:#FFD700;box-shadow:0 0 8px rgba(255,215,0,.5)}
+.thumb.selected{border-color:#FFD700;box-shadow:0 0 10px rgba(255,215,0,.8);transform:scale(1.06)}
 .images.glow{box-shadow:0 0 16px rgba(255,215,0,0.9);border-radius:10px;animation:glowPulse 1s ease-in-out infinite}
 @keyframes glowPulse{0%,100%{box-shadow:0 0 12px rgba(255,215,0,0.7)}50%{box-shadow:0 0 20px rgba(255,215,0,1)}}
-.slot-hint{font-size:.8rem;color:#888;margin:8px 0 4px}
+.slot-hint{font-size:.8rem;color:#888;margin:8px 0 4px;line-height:1.5}
+.assign-bar{display:none;margin:10px 0 12px;padding:12px 14px;border-radius:10px;background:linear-gradient(135deg,#2a2a5e,#0f3460);border:2px solid #FFD700;animation:barPulse 1.4s ease-in-out infinite}
+@keyframes barPulse{0%,100%{box-shadow:0 0 10px rgba(255,215,0,.35)}50%{box-shadow:0 0 24px rgba(255,215,0,.85)}}
+.assign-bar .assign-main{display:flex;align-items:center;gap:10px}
+.assign-bar .assign-thumb{width:46px;height:46px;object-fit:cover;border-radius:8px;border:2px solid #FFD700;flex-shrink:0;background:#1a1a2e;display:block}
+.assign-bar .assign-text{font-size:.9rem;font-weight:700;color:#FFD700;line-height:1.45}
+.assign-bar .assign-sub{font-size:.78rem;color:#e0e0e0;margin-top:4px}
+.assign-bar .assign-cancel{flex:none;padding:8px 12px;border-radius:8px;background:#333;color:#fff;font-size:.78rem;font-weight:600;border:none;cursor:pointer;margin-left:auto}
+.assign-bar .assign-cancel:hover{background:#555}
 .slot .szBadge{position:absolute;bottom:2px;right:2px;background:rgba(0,0,0,0.7);color:#FFD700;font-size:9px;padding:1px 4px;border-radius:4px;font-weight:600}
 .slots{display:flex;flex-wrap:wrap;gap:8px}
-.slot{width:64px;height:64px;border-radius:8px;border:2px dashed #0f3460;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .2s,border-style .2s;position:relative;overflow:hidden}
+.slot{width:64px;height:64px;border-radius:8px;border:2px dashed #0f3460;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .2s,border-style .2s,transform .15s,background .2s;position:relative;overflow:hidden}
 .slot:hover{border-color:#FFD700}
+.slots.assigning .slot{border-color:#FFD700;border-style:dashed;animation:slotGlow 1s ease-in-out infinite}
+.slots.assigning .slot.assigned{border-style:solid}
+.slots.assigning .slot:hover{transform:scale(1.12);background:rgba(255,215,0,.18);z-index:2;box-shadow:0 0 16px rgba(255,215,0,.9)}
+.slots.assigning .slot .num{color:#FFD700}
+@keyframes slotGlow{0%,100%{box-shadow:0 0 6px rgba(255,215,0,.5),inset 0 0 6px rgba(255,215,0,.15)}50%{box-shadow:0 0 18px rgba(255,215,0,1),inset 0 0 12px rgba(255,215,0,.4)}}
 .slot.assigned{border-style:solid;border-color:#4ecca3}
 .slot.assigned img{width:100%;height:100%;object-fit:cover;border-radius:6px}
 .slot .num{color:#555;font-size:12px;font-weight:600}
@@ -102,8 +115,18 @@ button{flex:1;padding:12px;border:none;border-radius:10px;font-size:.95rem;font-
       <button onclick="deleteImgDetail()" style="padding:6px 12px;border:none;border-radius:6px;background:#ff4444;color:#fff;font-weight:600;cursor:pointer;font-size:12px">削除</button>
     </div>
   </div>
-  <div class="slot-hint">画像を選んでからスロットをクリックで割り当て / スロットをクリックで名前・説明を編集（ガラス球の中に画像）</div>
-  <div class="section-title">景品スロット（画像をドラッグ＆ドロップまたはタップで割り当て）</div>
+  <div class="slot-hint">① 利用可能な画像をタップ → ② 光っているスロットをタップすると割り当て（ドラッグ＆ドロップもOK）<br>割り当て済みのスロットをタップすると、名前・説明・大きさ・形を編集できます（初期の形は四角い箱）</div>
+  <div class="section-title">景品スロット（画像をタップして入れたいスロットを選ぶ）</div>
+  <div class="assign-bar" id="assignBar">
+    <div class="assign-main">
+      <img class="assign-thumb" id="assignThumb" alt="">
+      <div>
+        <div class="assign-text" id="assignText">画像をどのスロットに入れますか？</div>
+        <div class="assign-sub">光っているスロットをタップしてください</div>
+      </div>
+      <button class="assign-cancel" onclick="cancelAssign()">キャンセル</button>
+    </div>
+  </div>
   <div class="slots" id="slotList"></div>
 
   <div class="buttons">
@@ -131,7 +154,8 @@ firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
 let selectedImg = null;
-let prizeImages = []; // [{imgId, name, desc, size}, null, ...]
+let lastTouchSel = 0;
+let prizeImages = []; // [{imgId, name, desc, size, shape}, null, ...]
 let imgUrls = {};
 let imgDataMap = {};
 const sliders = ['spd','size','claw','prize','psz','armStr','armCurve','armFlex','dropSpd','grip'];
@@ -177,6 +201,7 @@ async function doAutoSave(){
 function loadImages(){
   db.collection('images').get().then(snap=>{
     const c=document.getElementById('imgList');c.innerHTML='';
+    imgUrls={};imgDataMap={};
     snap.forEach(doc=>{
       const d=doc.data();
       imgDataMap[doc.id]=d;
@@ -186,28 +211,33 @@ function loadImages(){
       wrap.style.cssText='position:relative;display:inline-block;width:64px;height:64px';
       wrap.draggable=true;
       wrap.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',doc.id);e.dataTransfer.effectAllowed='copy';});
-      wrap.addEventListener('touchstart',()=>{selectedImg=doc.id;document.querySelectorAll('.thumb.selected').forEach(el=>el.classList.remove('selected'));const im=wrap.querySelector('img');if(im)im.classList.add('selected');document.getElementById('imgDetail').style.display='block';const dd=imgDataMap[doc.id]||{};document.getElementById('imgName').value=dd.name||'';document.getElementById('imgDesc').value=dd.desc||'';},{passive:true});
       const img=document.createElement('img');
       img.className='thumb';
       img.src=imgUrl;
       img.title=(d.name||doc.id)+(d.desc?' - '+d.desc:'');
       img.style.cssText='width:64px;height:64px;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer;transition:border-color .2s,transform .2s;display:block';
+      let tsX=0,tsY=0,tsMoved=false;
+      wrap.addEventListener('touchstart',e=>{const t=e.touches[0];tsX=t.clientX;tsY=t.clientY;tsMoved=false;},{passive:true});
+      wrap.addEventListener('touchmove',e=>{const t=e.touches[0];if(Math.abs(t.clientX-tsX)>10||Math.abs(t.clientY-tsY)>10)tsMoved=true;},{passive:true});
+      wrap.addEventListener('touchend',()=>{
+        if(tsMoved)return; // スクロールのスワイプでは選択しない
+        lastTouchSel=Date.now();selectImage(doc.id,img);
+      },{passive:true});
       img.onclick=()=>{
-        if(selectedImg===doc.id){selectedImg=null;img.classList.remove('selected');document.getElementById('imgDetail').style.display='none';}
-        else{
-          document.querySelectorAll('.thumb.selected').forEach(e=>e.classList.remove('selected'));img.classList.add('selected');selectedImg=doc.id;
-          document.getElementById('imgDetail').style.display='block';
-          document.getElementById('imgName').value=d.name||'';
-          document.getElementById('imgDesc').value=d.desc||'';
-        }
+        // タッチ端末では touchend で選択済みの直後に click が来るので二重トグルを防ぐ
+        if(Date.now()-lastTouchSel<700 && selectedImg===doc.id)return;
+        selectImage(doc.id,img);
       };
       const del=document.createElement('div');
       del.textContent='×';
       del.title='削除';
       del.style.cssText='position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:#ff4444;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2;line-height:1';
+      del.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
+      del.addEventListener('touchend',e=>e.stopPropagation(),{passive:true});
       del.onclick=async(e)=>{
         e.stopPropagation();
         if(!confirm('この画像を削除しますか？'))return;
+        if(selectedImg===doc.id)clearImageSelection();
         try{await db.collection('images').doc(doc.id).delete();showMsg('画像を削除しました');loadImages();}catch(err){showMsg('削除失敗: '+err.message);}
       };
       wrap.appendChild(img);
@@ -215,11 +245,59 @@ function loadImages(){
       c.appendChild(wrap);
     });
     if(snap.empty){c.innerHTML='<span style="color:#888;font-size:13px">画像がありません。upload.htmlで追加してください</span>';}
+    if(selectedImg&&!imgUrls[selectedImg])clearImageSelection();
   });
 }
 
-function speakSelect(){try{const u=new SpeechSynthesisUtterance('景品にしたい画像を選んでください');u.lang='ja-JP';u.rate=1;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}}
+function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang='ja-JP';u.rate=1;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}}
+function speakSelect(){speak('先に利用可能な画像をタップして選んでください');}
 function glowImages(on){const el=document.getElementById('imgList');if(on)el.classList.add('glow');else el.classList.remove('glow');}
+
+// 画像をタップしたとき：割り当て待ちモードにして、スロットを光らせる
+function selectImage(id,imgEl){
+  if(selectedImg===id){clearImageSelection();return;}
+  selectedImg=id;
+  document.querySelectorAll('.thumb.selected').forEach(e=>e.classList.remove('selected'));
+  if(imgEl)imgEl.classList.add('selected');
+  const dd=imgDataMap[id]||{};
+  document.getElementById('imgDetail').style.display='block';
+  document.getElementById('imgName').value=dd.name||'';
+  document.getElementById('imgDesc').value=dd.desc||'';
+  enterAssignMode(dd.name||'');
+}
+function enterAssignMode(name){
+  const bar=document.getElementById('assignBar');
+  if(!bar)return;
+  document.getElementById('assignThumb').src=imgUrls[selectedImg]||'';
+  document.getElementById('assignText').textContent='「'+(name||'この画像')+'」をどのスロットに入れますか？';
+  bar.style.display='block';
+  document.getElementById('slotList').classList.add('assigning');
+  glowImages(false);
+  try{bar.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}
+  speak('この画像をどのスロットに入れますか？ 光っているスロットをタップしてください');
+}
+function exitAssignMode(){
+  const bar=document.getElementById('assignBar');if(bar)bar.style.display='none';
+  const list=document.getElementById('slotList');if(list)list.classList.remove('assigning');
+  try{speechSynthesis.cancel();}catch(e){}
+}
+function clearImageSelection(){
+  selectedImg=null;
+  document.querySelectorAll('.thumb.selected').forEach(e=>e.classList.remove('selected'));
+  const d=document.getElementById('imgDetail');if(d)d.style.display='none';
+  exitAssignMode();
+}
+function cancelAssign(){
+  clearImageSelection();
+  showMsg('割り当てをキャンセルしました');
+}
+function requestImageSelection(){
+  glowImages(true);
+  try{document.getElementById('imgList').scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}
+  speakSelect();
+  showMsg('① まず「利用可能な画像」をタップして選んでください');
+  setTimeout(()=>glowImages(false),2500);
+}
 function renderSlots(){
   const n=Number(document.getElementById('prize').value);
   while(prizeImages.length<n)prizeImages.push(null);
@@ -234,7 +312,7 @@ function renderSlots(){
       thumbImg.src=imgUrls[prizeImages[i].imgId]||'';
       slot.appendChild(thumbImg);
       const badge=document.createElement('div');badge.className='szBadge';badge.textContent='x'+(prizeImages[i].size||document.getElementById('psz').value);slot.appendChild(badge);
-      const shapeBadge=document.createElement('div');shapeBadge.style.cssText='position:absolute;top:2px;left:2px;background:rgba(255,215,0,0.9);color:#1a1a2e;font-size:8px;padding:1px 3px;border-radius:3px;font-weight:700';shapeBadge.textContent=prizeImages[i].shape==='box'?'箱':'球';slot.appendChild(shapeBadge);
+      const shapeBadge=document.createElement('div');shapeBadge.style.cssText='position:absolute;top:2px;left:2px;background:rgba(255,215,0,0.9);color:#1a1a2e;font-size:8px;padding:1px 3px;border-radius:3px;font-weight:700';shapeBadge.textContent=prizeImages[i].shape==='sphere'?'球':'箱';slot.appendChild(shapeBadge);
       const clr=document.createElement('div');
       clr.className='clear';
       clr.textContent='\u00d7';
@@ -248,18 +326,19 @@ function renderSlots(){
     }
     slot.onclick=()=>{
       if(selectedImg){
-        glowImages(false);
-        const src=imgDataMap[selectedImg]||{};
+        const imgId=selectedImg;
+        const src=imgDataMap[imgId]||{};
         const defSz=Number(document.getElementById('psz').value);
-        prizeImages[i]={imgId:selectedImg,name:src.name||'',desc:src.desc||'',size:defSz,shape:'sphere'};
+        prizeImages[i]={imgId:imgId,name:src.name||'',desc:src.desc||'',size:defSz,shape:'box'};
+        clearImageSelection();
         renderSlots();
+        showMsg('スロット '+(i+1)+' に「'+(src.name||'画像')+'」を入れました（形: 四角い箱）');
+        speak('スロット'+(i+1)+'に入れました');
         showSlotEditor(i);
       }else if(prizeImages[i]){
         showSlotEditor(i);
       }else{
-        speakSelect();
-        glowImages(true);
-        setTimeout(()=>glowImages(false),2500);
+        requestImageSelection();
       }
     };
     slot.ondragover=(e)=>{e.preventDefault();slot.style.borderColor='#FFD700';};
@@ -270,8 +349,10 @@ function renderSlots(){
       if(imgId){
         const src=imgDataMap[imgId]||{};
         const defSz=Number(document.getElementById('psz').value);
-        prizeImages[i]={imgId:imgId,name:src.name||'',desc:src.desc||'',size:defSz,shape:'sphere'};
+        prizeImages[i]={imgId:imgId,name:src.name||'',desc:src.desc||'',size:defSz,shape:'box'};
+        if(selectedImg)clearImageSelection();
         renderSlots();showSlotEditor(i);
+        showMsg('スロット '+(i+1)+' に「'+(src.name||'画像')+'」を入れました（形: 四角い箱）');
       }
     };
     c.appendChild(slot);
@@ -291,7 +372,7 @@ function showSlotEditor(i){
     '<input id="edName" type="text" placeholder="景品名" value="'+(item.name||'').replace(/"/g,'&quot;')+'" style="width:100%;padding:8px;border-radius:6px;border:1px solid #333;background:#1a1a2e;color:#fff;margin-bottom:6px;font-size:13px">'+
     '<input id="edDesc" type="text" placeholder="説明" value="'+(item.desc||'').replace(/"/g,'&quot;')+'" style="width:100%;padding:8px;border-radius:6px;border:1px solid #333;background:#1a1a2e;color:#fff;margin-bottom:8px;font-size:13px">'+
     '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><label style="font-size:12px;color:#aaa;white-space:nowrap">オリジナル景品の大きさ</label><input id="edSize" type="range" min="1" max="10" value="'+(item.size||document.getElementById('psz').value)+'" style="flex:1;background:#fff;height:8px;border-radius:4px;accent-color:#FFD700" oninput="this.nextElementSibling.textContent=this.value"><span style="color:#FFD700;font-size:13px;min-width:20px">'+(item.size||document.getElementById('psz').value)+'</span></div>'+
-    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><label style="font-size:12px;color:#aaa;white-space:nowrap">形状</label><select id="edShape" style="flex:1;padding:6px;border-radius:6px;border:1px solid #333;background:#fff;color:#333;font-size:13px"><option value="sphere" '+(item.shape!=='box'?'selected':'')+'>ガラス球（画像入り）</option><option value="box" '+(item.shape==='box'?'selected':'')+'>しかく箱（取りやすい）</option></select></div>'+
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><label style="font-size:12px;color:#aaa;white-space:nowrap">形状</label><select id="edShape" style="flex:1;padding:6px;border-radius:6px;border:1px solid #333;background:#fff;color:#333;font-size:13px"><option value="box" '+(item.shape==='sphere'?'':'selected')+'>四角い箱（はこ・取りやすい）</option><option value="sphere" '+(item.shape==='sphere'?'selected':'')+'>ガラス球（画像入り）</option></select></div>'+
     '<div style="display:flex;gap:8px"><button onclick="saveSlot('+i+')" style="flex:1;padding:8px;border:none;border-radius:6px;background:#FFD700;color:#1a1a2e;font-weight:600;cursor:pointer;font-size:13px">確定</button><button onclick="cancelSlot()" style="flex:1;padding:8px;border:none;border-radius:6px;background:#333;color:#fff;font-weight:600;cursor:pointer;font-size:13px">キャンセル</button></div>';
   document.querySelector('.slots').parentNode.insertBefore(ed,document.querySelector('.buttons'));
   document.getElementById('edName').focus();
@@ -330,8 +411,7 @@ function deleteImgDetail(){
   if(!confirm('この画像を削除しますか？Firebaseから完全に削除されます'))return;
   db.collection('images').doc(selectedImg).delete().then(()=>{
     showMsg('削除しました');
-    selectedImg=null;
-    document.getElementById('imgDetail').style.display='none';
+    clearImageSelection();
     loadImages();
   }).catch(e=>showMsg('削除失敗: '+e.message));
 }
@@ -352,19 +432,19 @@ function loadSettings(silent){
     autoMute=true; // 読み込んだ内容をそのまま書き戻さない
     if(d.prizeImages&&d.prizeImages.length){
       prizeImages=d.prizeImages.map(item=>{
-        if(typeof item==='string')return{imgId:item,name:'',desc:''};
-        return item;
+        if(!item)return null;
+        if(typeof item==='string')return{imgId:item,name:'',desc:'',shape:'box'};
+        return Object.assign({},item,{shape:item.shape==='sphere'?'sphere':'box'});
       });
       renderSlots();
     }else if(d.selectedImg){
       const n=Number(document.getElementById('prize').value);
       prizeImages=new Array(n).fill(null);
-      if(n>0)prizeImages[0]={imgId:d.selectedImg,name:'',desc:''};
+      if(n>0)prizeImages[0]={imgId:d.selectedImg,name:'',desc:'',shape:'box'};
       renderSlots();
     }
-    selectedImg=null;
     autoMute=false;
-    document.querySelectorAll('.thumb.selected').forEach(e=>e.classList.remove('selected'));
+    clearImageSelection();
     if(!silent)showMsg('Loaded!');
   }).catch(e=>{autoMute=false;showMsg('Error: '+e.message);});
 }
